@@ -16,5 +16,16 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 - 人に上げる：削除を含む・ごまかしの疑い・ruleset が無い → `loop:human` か `loop:isolated`（理由は Issue のコメント）
 - 全体を止める：隔離が続く／認証などの故障／STOP の札。使用量の上限では止まらず、待って続ける
 
-## 起こす仕組み（夜に毎晩）
-launchd か GitHub Actions の schedule に、上の命令を登録する。登録は人が行う（人間ゲート）。
+## 起こす仕組み（夜に毎晩・macOS の launchd）
+登録は人が行う（人間ゲート）。AI は手順を示すだけで、launchctl は打たない。
+
+1. プラグインを project に入れておく（`claude plugin install develonica-loop@develonica-io-plugins --scope project`）
+2. 起動口をリポジトリの `loop/` へ写し、PR で main に入れる（ホーム直下にフォルダを作らない）：
+   `cp ${CLAUDE_PLUGIN_ROOT}/templates/nightly.sh loop/nightly.sh && chmod +x loop/nightly.sh`
+3. plist を作る（`<名前>` と リポジトリの絶対パスを入れる）：
+   `sed -e "s|__NAME__|<名前>|" -e "s|__NIGHTLY__|<リポジトリの絶対パス>/loop/nightly.sh|" -e "s|__REPO__|<リポジトリの絶対パス>|g" ${CLAUDE_PLUGIN_ROOT}/templates/launchd.plist > ~/Library/LaunchAgents/io.develonica.loop.<名前>.plist`
+4. 登録：`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.develonica.loop.<名前>.plist`
+5. 今すぐ1回試す：`launchctl kickstart gui/$(id -u)/io.develonica.loop.<名前>` → `loop/state/nightly-日付.log` を見る
+6. やめる：`launchctl bootout gui/$(id -u)/io.develonica.loop.<名前>`（一晩だけ休むなら `touch loop/state/STOP`）
+
+注意：Mac が眠っていると起きない。`sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00` で起こすか、電源につないでおく。起動口は `caffeinate -i` で回している間は眠らせない。
