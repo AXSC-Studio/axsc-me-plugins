@@ -2,7 +2,7 @@
 
 Turn labeled GitHub Issues into merged PRs while you sleep — with the stop button held outside the model.
 
-> Experimental (0.1.x). Dogfooded on a private test app first.
+> Experimental (0.2.x). Dogfooded on a private test app first.
 
 ## Install
 
@@ -36,6 +36,12 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 | 3. Machine judge | runner | No |
 | 4. Required checks (`check`, `e2e`, `loop-guard`) | GitHub CI | No |
 | 5. Ruleset on `main` (PR required, checks, no force push/delete) | GitHub | No |
+
+## Known gaps (honest list)
+
+- **No OS sandbox.** A role can write a test file and run it with `npx vitest`, which executes arbitrary code as your user. The runner hides git/gh credentials from roles and from its own checks (empty `HOME`/`GH_CONFIG_DIR`, no global git config), and the GitHub ruleset still decides merges — but a test file could still read files in your home folder. Run the loop in a container or a separate OS user if that matters to you.
+- The hook is the first fence only. The allow-list judge (only `src/`, `tests/unit/`, `public/` and the Issue's own new tests may change), the oracle count check (every `ACn` of the Issue must be in a passing test name), and the CI `loop-guard` (run from `main`, never from the PR) are what make cheating fail.
+- "Already done" Issues (tests pass before any code) are merged as **tests-only PRs**, recorded separately.
 
 ## Use
 

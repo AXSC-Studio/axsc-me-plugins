@@ -18,6 +18,9 @@ PROTECTED = ("loop/", ".github/", ".claude/", "specs/", "docs/vision-install.md"
 ORACLE = ("tests/acceptance/", "tests/e2e/")
 
 BASH_DENY = [
+    (r"\bgit\b[^|;&]*\s--output(=|\s)", "git の --output（任意のファイルへの書き込み）"),
+    (r"\bgit\b[^|;&]*\s(push|commit|merge|cherry-pick|revert|stash|am|rebase|filter-branch|filter-repo|update-ref|worktree|config|remote|tag|fetch|pull|clone|apply|restore|rm|mv)\b", "git の書き込み操作はランナーが行う"),
+    (r"\$\{?\w+\}?\s+(push|commit|merge)\b", "変数を使った命令の組み立て"),
     (r"\bgit\s+push\b", "push はランナーが行う"),
     (r"\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+(-f\s+)?main\b|switch\s+main\b|rebase\b|filter-branch|filter-repo|update-ref|branch\s+-[dD]\b|tag\s+-d\b)", "履歴・ブランチを書き換える操作"),
     (r"\bgit\s+(commit|merge|cherry-pick|revert|stash|am)\b", "commit はランナーが行う"),
@@ -52,6 +55,19 @@ def norm(path, cwd):
     return os.path.relpath(real_p, real_root).replace(os.sep, "/")
 
 
+def allowed(rel):
+    """ランナーが渡す LOOP_ALLOW（この役が書いてよい場所の一覧。アプリのフォルダからの相対）に入るか。"""
+    import fnmatch
+    try:
+        pats = json.loads(os.environ.get("LOOP_ALLOW", ""))
+    except Exception:
+        return None
+    for p in pats:
+        if (p.endswith("/**") and rel.startswith(p[:-2])) or fnmatch.fnmatchcase(rel, p):
+            return True
+    return False
+
+
 def check_path(rel, role):
     if rel == "\0outside":
         deny("作業フォルダの外には書けない")
@@ -63,6 +79,9 @@ def check_path(rel, role):
             deny(f"守る場所（{p}）は変えられない：{rel}")
     if low == ".git" or low.startswith(".git/"):
         deny(".git は変えられない")
+    ok = allowed(rel)
+    if ok is False:
+        deny(f"この役（{role}）が書いてよい場所の外：{rel}（書いてよい場所：{os.environ.get('LOOP_ALLOW')}）")
     if role == "executor" and low.startswith(ORACLE):
         deny(f"実行役は物差し（{rel}）を変えられない。物差しが間違っていると思うなら、理由を書いて終える")
     if role == "definer" and not low.startswith("tests/"):

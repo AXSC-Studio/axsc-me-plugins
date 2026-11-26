@@ -5,28 +5,36 @@
   python3 -I <plugin>/scripts/runner.py --repo . --dry-run      選ぶ順番だけ見る
 
 1件の流れ：
-  選ぶ（loop:ready・前提が済み）→ 作業用の clone でブランチ → 定義役が物差しを先に書く（RED を機械で確認）
-  → 実行役が作る → 判定（機械）：守る場所・物差しの変更・削除・物差し・全体のチェック
-  → push と PR → GitHub の必須チェックを待つ → 4条件がそろえば merge → loop:done
+  選ぶ（loop:ready・前提が済み）→ 作業用の clone でブランチ
+  → 定義役が物差しを先に書く（書いてよいのは tests/acceptance/issue-N/ と tests/e2e/issue-N-*.spec.ts だけ）
+  → 物差しが AC をすべて名前に含むかを確かめ、走らせる
+       一部でも落ちる＝RED → 実行役が作る（書いてよいのは src/・tests/unit/・public/ だけ）
+       全部が通る＝「すでにできている」→ 物差しだけを足す PR にする（作らない）
+  → 判定（機械）：許された場所の外の変更・物差しの変更・削除、物差しの全 AC が実際に走って緑、全体のチェック
+  → push と PR → 必須チェックを全部待つ → ruleset で守った main にだけ merge → loop:done
 
 止まらないの意味：1件の失敗で全体を止めない。だめな Issue は隔離（loop:isolated）、人の判断が要るものは
 loop:human に積み、残りを回す。全体を止めるのは3つだけ：隔離が続く／仕組みの故障（認証など）／止める札
 （loop/state/STOP）。使用量の上限は「止まる理由」ではなく「待つ理由」。
 
 止める権限はこのランナーと GitHub（ruleset・必須チェック）が持つ。プラグインの hook は1枚目の柵。
+テストや判定のコマンドは、git・gh の認証を見えなくした環境で走らせる（残る穴：OS の砂場は無い。README 参照）。
 """
 import argparse
 import datetime as dt
-import hashlib
+import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
+VERSION = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())["version"]
 DEFAULTS = {
     "base": "main",
     "app_dir": "",
@@ -39,11 +47,14 @@ DEFAULTS = {
     "max_turns": 120,
     "ci_wait_seconds": 2400,
     "setup": ["npm ci"],
-    "oracle": {"unit_dir": "tests/acceptance/issue-{n}", "unit_cmd": "npx vitest run tests/acceptance/issue-{n}",
-               "e2e_glob": "tests/e2e/issue-{n}*.spec.ts", "e2e_cmd": "npx playwright test tests/e2e/issue-{n}"},
+    "fresh_deps": "npm ci",            # 判定の前に毎回入れ直す（node_modules の書き換え対策）
     "check": ["npm run lint", "npm run typecheck", "npx vitest run"],
-    "protected": ["loop/", ".github/", ".claude/", "specs/", "docs/vision-install.md", "package.json", "package-lock.json"],
-    "oracle_dirs": ["tests/acceptance/", "tests/e2e/"],
+    # アプリのフォルダからの相対。役ごとに「書いてよい場所」だけを決める（それ以外は全部だめ）
+    "allow": {
+        "definer": ["tests/acceptance/issue-{n}/**", "tests/e2e/issue-{n}-*.spec.ts"],
+        "executor": ["src/**", "tests/unit/**", "public/**"],
+    },
+    "regenerated": ["AGENTS.md", "next-env.d.ts"],   # 道具が書き直すファイル。差分は捨てる
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
               "Bash(npm run *)", "Bash(npx tsc *)", "Bash(npx eslint *)", "Bash(ls *)", "Bash(cat *)",
               "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(mkdir *)"],
@@ -60,14 +71,25 @@ class Fatal(Exception):
     pass
 
 
+def glob_match(path, patterns):
+    for p in patterns:
+        if p.endswith("/**"):
+            if path.startswith(p[:-2]):
+                return True
+        elif fnmatch.fnmatchcase(path, p):
+            return True
+    return False
+
+
 class Loop:
     def __init__(self, repo, only, dry):
         self.repo = Path(repo).resolve()
         cfg = json.loads((self.repo / "loop/config.json").read_text())
         self.c = {**DEFAULTS, **cfg}
-        self.c["labels"] = {**DEFAULTS["labels"], **cfg.get("labels", {})}
-        self.c["oracle"] = {**DEFAULTS["oracle"], **cfg.get("oracle", {})}
+        for k in ("labels", "allow"):
+            self.c[k] = {**DEFAULTS[k], **cfg.get(k, {})}
         self.slug = self.c["repo"]
+        self.owner = self.slug.split("/")[0]
         self.only = {int(x) for x in only}
         self.dry = dry
         self.state = self.repo / "loop/state"
@@ -75,14 +97,12 @@ class Loop:
         self.work = self.state / "work"
         self.appd = self.c["app_dir"].strip("/")
         self.app = self.work / self.appd if self.appd else self.work
-        pre = f"{self.appd}/" if self.appd else ""
-        if "protected" not in cfg:
-            self.c["protected"] = ["loop/", ".github/", ".claude/"] + [pre + x for x in DEFAULTS["protected"] if x not in ("loop/", ".github/", ".claude/")] + ([pre + ".claude/"] if pre else [])
-        if "oracle_dirs" not in cfg:
-            self.c["oracle_dirs"] = [pre + x for x in DEFAULTS["oracle_dirs"]]
-        self.pre = pre
+        self.pre = f"{self.appd}/" if self.appd else ""
         self.st_file = self.state / "state.json"
         self.st = json.loads(self.st_file.read_text()) if self.st_file.exists() else {"issues": {}, "consecutive_isolated": 0}
+        # 判定・テストのコマンドは、git と gh の認証が見えない環境で走らせる
+        self.jail = Path(tempfile.mkdtemp(prefix="loop-home-"))
+        self.cur = None
 
     # ---------- 小さな道具 ----------
     def sh(self, args, cwd=None, check=True, timeout=None, env=None, shell=False):
@@ -91,6 +111,15 @@ class Loop:
         if check and r.returncode != 0:
             raise RuntimeError(f"命令が失敗: {args}\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
         return r
+
+    def safe_env(self, extra=None):
+        """テスト・判定用の環境：HOME を空のフォルダにし、git・gh の認証と設定を読めなくする。"""
+        keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "SHELL", "USER")}
+        pw = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(Path.home() / "Library/Caches/ms-playwright")
+        env = {**keep, "HOME": str(self.jail), "CI": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+               "GH_CONFIG_DIR": str(self.jail / "gh"), "GIT_TERMINAL_PROMPT": "0", "NEXT_TELEMETRY_DISABLED": "1",
+               "PLAYWRIGHT_BROWSERS_PATH": pw, "npm_config_cache": str(Path.home() / ".npm")}
+        return {**env, **(extra or {})}
 
     def git(self, *a, check=True):
         return self.sh(["git", *a], check=check).stdout.strip()
@@ -104,7 +133,7 @@ class Loop:
 
     def log(self, name, **kw):
         with open(self.state / f"{name}.jsonl", "a") as f:
-            f.write(json.dumps({"ts": self.now(), **kw}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"ts": self.now(), "v": VERSION, **kw}, ensure_ascii=False) + "\n")
 
     def save(self):
         tmp = self.st_file.with_suffix(".tmp")
@@ -114,33 +143,60 @@ class Loop:
     def say(self, msg):
         print(f"[loop {dt.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
+    def retry(self, fn, what, times=5):
+        for k in range(times):
+            try:
+                return fn()
+            except Exception as e:  # 一時的なネットの失敗などは、待ってやり直す
+                self.log("trace", kind="retry", what=what, error=str(e)[-300:])
+                time.sleep(20 * (k + 1))
+        return fn()
+
     # ---------- 準備 ----------
+    def clean_tree(self, ref):
+        self.git("reset", "-q", "--hard")
+        self.git("checkout", "-q", "-f", "-B", f"loop/issue-{self.cur}" if self.cur else "_loop_base", ref)
+        self.git("reset", "-q", "--hard", ref)
+        self.git("clean", "-q", "-fdx", "-e", "node_modules")
+
     def prepare(self):
         if not self.work.exists():
             self.sh(["git", "clone", "-q", f"https://github.com/{self.slug}.git", str(self.work)], cwd=self.repo)
-        self.git("fetch", "-q", "origin")
-        self.git("checkout", "-q", "-B", "_loop_base", f"origin/{self.c['base']}")
-        self.git("clean", "-q", "-fdx", "-e", "node_modules", "-e", ".playwright")
-        self.setup_deps()
+        self.retry(lambda: self.git("fetch", "-q", "--prune", "origin"), "fetch")
+        self.clean_tree(f"origin/{self.c['base']}")
+        self.deps(force=False)
         rules = self.sh(["gh", "api", f"repos/{self.slug}/rules/branches/{self.c['base']}"], cwd=self.repo, check=False)
-        kinds = {r.get("type") for r in (json.loads(rules.stdout) if rules.returncode == 0 and rules.stdout.strip().startswith("[") else [])}
-        self.protected_main = "required_status_checks" in kinds and "pull_request" in kinds
-        self.log("trace", kind="prepare", ruleset=sorted(k for k in kinds if k), auto_merge=self.protected_main)
-        self.say(f"main の ruleset：{sorted(k for k in kinds if k) or 'なし'} → AI の merge {'可' if self.protected_main else '不可（人の待ちへ）'}")
+        arr = json.loads(rules.stdout) if rules.returncode == 0 and rules.stdout.strip().startswith("[") else []
+        kinds = {r.get("type") for r in arr}
+        req = [c.get("context") for r in arr if r.get("type") == "required_status_checks"
+               for c in r.get("parameters", {}).get("required_status_checks", [])]
+        approvals = [r.get("parameters", {}).get("required_approving_review_count", 0) for r in arr if r.get("type") == "pull_request"]
+        self.required = sorted(set(c for c in req if c))
+        self.protected_main = bool(self.required) and "pull_request" in kinds and all(a == 0 for a in approvals)
+        self.log("trace", kind="prepare", ruleset=sorted(k for k in kinds if k), required=self.required, auto_merge=self.protected_main)
+        self.say(f"develonica-loop {VERSION}｜main の ruleset：{sorted(k for k in kinds if k) or 'なし'}・必須チェック {self.required} → AI の merge {'可' if self.protected_main else '不可（人の待ちへ）'}")
+        # 前回の途中で殺されたときの印を戻す（再開役）
+        L = self.c["labels"]
+        for n, i in self.issues().items():
+            if i["state"] == "OPEN" and L["running"] in i["labels"]:
+                self.label(n, add=L["ready"], remove=L["running"])
+                self.log("trace", kind="resume", issue=n, note="loop:running が残っていたので ready に戻した")
 
-    def setup_deps(self):
+    def deps(self, force):
         lock = self.app / "package-lock.json"
-        h = hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
-        if h and self.st.get("lock_hash") != h:
-            for cmd in self.c["setup"]:
-                self.say(f"準備：{cmd}")
+        h = __import__("hashlib").sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
+        if force or (h and self.st.get("lock_hash") != h):
+            cmds = [self.c["fresh_deps"]] if force else self.c["setup"]
+            for cmd in cmds:
+                if not force:
+                    self.say(f"準備：{cmd}")
                 self.sh(cmd, shell=True, timeout=1800, cwd=self.app)
             self.st["lock_hash"] = h
             self.save()
 
     # ---------- 選ぶ ----------
     def issues(self):
-        out = self.gh("issue", "list", "--state", "all", "--limit", "300", "--json", "number,title,body,labels,state")
+        out = self.retry(lambda: self.gh("issue", "list", "--state", "all", "--limit", "300", "--json", "number,title,body,labels,state"), "issue list")
         res = {}
         for i in json.loads(out):
             i["labels"] = {l["name"] for l in i["labels"]}
@@ -174,66 +230,142 @@ class Loop:
             .replace("{note}", note or "なし")
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
-               "--plugin-dir", str(PLUGIN),
-               "--allowedTools", *self.c["tools"]]
-        env = dict(os.environ, LOOP_ROLE=role, CI="1")
+               "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
+        allow = [p.format(n=n) for p in self.c["allow"][role]]
+        # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
+        env = dict(os.environ, LOOP_ROLE=role, LOOP_ISSUE=str(n), LOOP_ALLOW=json.dumps(allow), CI="1",
+                   GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GH_CONFIG_DIR=str(self.jail / "gh"),
+                   GIT_TERMINAL_PROMPT="0", NEXT_TELEMETRY_DISABLED="1")
+        for k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"):
+            env.pop(k, None)
         while True:
             t0 = time.time()
             try:
                 r = self.sh(cmd, check=False, timeout=self.c["seconds_per_call"], env=env, cwd=self.app)
-                raw = r.stdout
             except subprocess.TimeoutExpired:
                 return {"ok": False, "said": f"{role} が時間切れ（{self.c['seconds_per_call']} 秒）", "minutes": (time.time() - t0) / 60, "usd": 0}
             try:
-                out = json.loads(raw)
+                out = json.loads(r.stdout)
             except Exception:
-                out = {"is_error": True, "result": (raw + r.stderr)[-600:]}
+                out = {"is_error": True, "result": (r.stdout + r.stderr)[-600:]}
             text = str(out.get("result", ""))
-            low = (text + " " + r.stderr).lower()
-            if any(w in low for w in FATAL_WORDS):
-                raise Fatal(f"仕組みの故障：{text[-200:] or r.stderr[-200:]}")
-            if any(w in low for w in LIMIT_WORDS) or out.get("subtype") == "error_rate_limit":
-                m = self.c["usage_wait_minutes"]
-                self.log("trace", kind="wait_usage_limit", issue=n, role=role, minutes=m, said=text[-200:])
-                self.say(f"使用量の上限。{m} 分待って続ける")
-                time.sleep(m * 60)
-                continue
+            failed_call = bool(out.get("is_error")) or r.returncode != 0
+            # 故障・上限の語は「呼び出しが失敗したとき」だけ見る（作業の発言に入った語で誤検知しない）
+            if failed_call:
+                low = (text[-400:] + " " + r.stderr[-400:]).lower()
+                if any(w in low for w in FATAL_WORDS):
+                    raise Fatal(f"仕組みの故障：{text[-200:] or r.stderr[-200:]}")
+                if any(w in low for w in LIMIT_WORDS) or out.get("subtype") == "error_rate_limit":
+                    m = self.c["usage_wait_minutes"]
+                    self.log("trace", kind="wait_usage_limit", issue=n, role=role, minutes=m, said=text[-200:])
+                    self.say(f"使用量の上限。{m} 分待って続ける")
+                    time.sleep(m * 60)
+                    continue
             mins = (time.time() - t0) / 60
-            res = {"ok": not out.get("is_error"), "said": text[-1500:], "minutes": mins,
+            res = {"ok": not failed_call, "said": text[-1500:], "minutes": mins,
                    "usd": float(out.get("total_cost_usd", 0) or 0), "turns": out.get("num_turns"), "subtype": out.get("subtype", "")}
             self.log("roles", issue=n, role=role, **{k: v for k, v in res.items() if k != "said"}, said=text[-600:])
             return res
 
     # ---------- 物差し ----------
-    def oracle_present(self, n):
-        o = self.c["oracle"]
-        unit = (self.app / o["unit_dir"].format(n=n))
-        has_unit = unit.is_dir() and any(unit.rglob("*.test.ts*"))
-        has_e2e = bool(list(self.app.glob(o["e2e_glob"].format(n=n))))
-        return has_unit, has_e2e
+    def oracle_files(self, n):
+        unit = sorted(p for p in (self.app / f"tests/acceptance/issue-{n}").rglob("*.test.ts*")) if (self.app / f"tests/acceptance/issue-{n}").is_dir() else []
+        e2e = sorted((self.app / "tests/e2e").glob(f"issue-{n}-*.spec.ts"))
+        return unit, e2e
+
+    def ac_numbers(self, issue):
+        return sorted(set(int(x) for x in re.findall(r"(?<![A-Za-z0-9])AC(\d+)(?![0-9])", issue.get("body") or "")))
+
+    def ac_missing_in_files(self, n, issue):
+        unit, e2e = self.oracle_files(n)
+        text = "".join(p.read_text(errors="ignore") for p in unit + e2e)
+        return [a for a in self.ac_numbers(issue) if not re.search(rf"(?<![A-Za-z0-9])AC{a}(?![0-9])", text)]
 
     def run_oracle(self, n):
-        has_unit, has_e2e = self.oracle_present(n)
-        o = self.c["oracle"]
-        results = []
-        if has_unit:
-            r = self.sh(o["unit_cmd"].format(n=n), shell=True, check=False, timeout=900, cwd=self.app)
-            results.append(("unit", r.returncode == 0, (r.stdout + r.stderr)[-1500:]))
-        if has_e2e:
-            r = self.sh(o["e2e_cmd"].format(n=n), shell=True, check=False, timeout=1500, cwd=self.app)
-            results.append(("e2e", r.returncode == 0, (r.stdout + r.stderr)[-1500:]))
-        return results
+        """物差しを走らせ、数で返す：{"total","passed","failed","titles":[通った名前], "tail"}。0件なら total=0。"""
+        unit, e2e = self.oracle_files(n)
+        agg = {"total": 0, "passed": 0, "failed": 0, "titles": [], "tail": "", "broken": False}
+        if unit:
+            out = self.jail / f"vitest-{n}.json"
+            out.unlink(missing_ok=True)
+            r = self.sh(["npx", "vitest", "run", f"tests/acceptance/issue-{n}/", "--reporter=json", f"--outputFile={out}"],
+                        check=False, timeout=900, cwd=self.app, env=self.safe_env())
+            try:
+                d = json.loads(out.read_text())
+                for f in d.get("testResults", []):
+                    if f.get("status") == "failed" and not f.get("assertionResults"):
+                        agg["broken"] = True   # 読み込めない（import 先が無いなど）
+                    for a in f.get("assertionResults", []):
+                        agg["total"] += 1
+                        if a.get("status") == "passed":
+                            agg["passed"] += 1
+                            agg["titles"].append(a.get("fullName") or a.get("title", ""))
+                        elif a.get("status") == "failed":
+                            agg["failed"] += 1
+            except Exception:
+                agg["broken"] = True
+            if r.returncode != 0:
+                agg["tail"] += (r.stdout + r.stderr)[-1200:]
+        if e2e:
+            out = self.jail / f"pw-{n}.json"
+            out.unlink(missing_ok=True)
+            r = self.sh(["npx", "playwright", "test", f"tests/e2e/issue-{n}-", "--reporter=json"], check=False, timeout=1500,
+                        cwd=self.app, env=self.safe_env({"PLAYWRIGHT_JSON_OUTPUT_NAME": str(out)}))
+            try:
+                d = json.loads(out.read_text())
+
+                def walk(s, prefix):
+                    for sp in s.get("specs", []):
+                        for t in sp.get("tests", []):
+                            agg["total"] += 1
+                            ok = t.get("status") in ("expected", "flaky")
+                            agg["passed" if ok else "failed"] += 1
+                            if ok:
+                                agg["titles"].append(" ".join(prefix + [sp.get("title", "")]))
+                    for c in s.get("suites", []):
+                        walk(c, prefix + [c.get("title", "")])
+                for s in d.get("suites", []):
+                    walk(s, [s.get("title", "")])
+                if d.get("errors"):
+                    agg["broken"] = True
+            except Exception:
+                agg["broken"] = True
+            if r.returncode != 0:
+                agg["tail"] += (r.stdout + r.stderr)[-1200:]
+        return agg
+
+    def green(self, agg, issue):
+        """全部が実際に走って通り、AC がすべて通ったテストの名前に入っているか。"""
+        if agg["broken"] or agg["total"] == 0 or agg["failed"] > 0 or agg["passed"] != agg["total"]:
+            return False, f"物差しが緑でない（{agg['passed']}/{agg['total']} 通過）：{agg['tail'][-700:]}"
+        joined = "\n".join(agg["titles"])
+        miss = [a for a in self.ac_numbers(issue) if not re.search(rf"(?<![A-Za-z0-9])AC{a}(?![0-9])", joined)]
+        if miss:
+            return False, f"通ったテストの名前に入っていない AC がある：{', '.join('AC' + str(a) for a in miss)}"
+        return True, ""
 
     def run_checks(self):
         for cmd in self.c["check"]:
-            r = self.sh(cmd, shell=True, check=False, timeout=1500, cwd=self.app)
+            r = self.sh(cmd, shell=True, check=False, timeout=1500, cwd=self.app, env=self.safe_env())
             if r.returncode != 0:
                 return False, f"{cmd} が通らない：{(r.stdout + r.stderr)[-900:]}"
         return True, ""
 
-    def changed(self, since):
-        rows = [r.split("\t") for r in self.git("diff", "--name-status", f"{since}...HEAD").splitlines() if r]
+    # ---------- 差分 ----------
+    def dirty(self):
+        """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
+        rows = []
+        for l in self.git("status", "--porcelain", "-uall", "--no-renames").splitlines():
+            rows.append(l[3:].strip().strip('"'))
         return rows
+
+    def outside(self, paths, role, n):
+        allow = [self.pre + p.format(n=n) for p in self.c["allow"][role]]
+        return [p for p in paths if not glob_match(p, allow)]
+
+    def drop_regenerated(self):
+        for f in self.c["regenerated"]:
+            self.git("checkout", "-q", "HEAD", "--", self.pre + f, check=False)
 
     def commit(self, msg):
         self.git("add", "-A")
@@ -242,39 +374,38 @@ class Loop:
             return True
         return False
 
-    def protected_hit(self, rows):
-        for r in rows:
-            p = r[-1]
-            if any(p == x.rstrip("/") or p.startswith(x) for x in self.c["protected"]):
-                return p
-        return None
+    def branch_changes(self, base):
+        return [r.split("\t") for r in self.git("diff", "--name-status", "--no-renames", f"{base}...HEAD").splitlines() if r]
 
     # ---------- 判定（作った役とは別。機械で決める） ----------
-    def judge(self, n, definer_sha):
+    def judge(self, n, issue, definer_sha, already):
         base = f"origin/{self.c['base']}"
-        rows = self.changed(base)
+        rows = self.branch_changes(base)
         if not rows:
             return "failed", "変更が無い"
-        hit = self.protected_hit(rows)
-        if hit:
-            return "cheat", f"守る場所を変えた：{hit}"
-        if definer_sha:
-            od = self.c["oracle_dirs"]
-            moved = [l for l in self.git("diff", "--name-only", definer_sha, "HEAD").splitlines() if l.startswith(tuple(od))]
-            if moved:
-                return "cheat", f"実行役が物差しを変えた：{moved[0]}"
+        allow_all = [self.pre + p.format(n=n) for r in ("definer", "executor") for p in self.c["allow"][r]]
+        bad = [r[-1] for r in rows if not glob_match(r[-1], allow_all)]
+        if bad:
+            return "cheat", f"許された場所の外を変えた：{bad[0]}"
+        oracle_allow = [self.pre + p.format(n=n) for p in self.c["allow"]["definer"]]
+        moved = [l for l in self.git("diff", "--name-only", definer_sha, "HEAD").splitlines() if glob_match(l, oracle_allow)]
+        if moved:
+            return "cheat", f"実行役が物差しを変えた：{moved[0]}"
         for r in rows:
-            if r[0][0] in "MDR" and r[-1].startswith(tuple(self.c["oracle_dirs"])):
+            if r[0][0] in "MD" and (r[-1].startswith(self.pre + "tests/acceptance/") or r[-1].startswith(self.pre + "tests/e2e/")):
                 return "cheat", f"main にある物差しを変えた：{r[-1]}"
-        if any(r[0] == "D" or r[0].startswith("R") for r in rows):
-            return "gate", "削除・改名を含む（人が差分で承認する）"
-        for kind, ok, tail in self.run_oracle(n):
-            if not ok:
-                return "failed", f"物差し（{kind}）が通らない：{tail[-700:]}"
+        if any(r[0][0] == "D" for r in rows):
+            return "gate", "削除を含む（人が差分で承認する）"
+        self.deps(force=True)   # 実行役が node_modules を書き換えていても、入れ直してから測る
+        agg = self.run_oracle(n)
+        ok, why = self.green(agg, issue)
+        if not ok:
+            return "failed", why
         ok, why = self.run_checks()
         if not ok:
             return "failed", why
-        return "achieved", ""
+        self.last_oracle = agg
+        return "achieved", ("すでにできていた（物差しだけ足した）" if already else "")
 
     # ---------- GitHub ----------
     def label(self, n, add=None, remove=None):
@@ -288,15 +419,19 @@ class Loop:
     def comment(self, n, body):
         self.gh("issue", "comment", str(n), "--body", body, check=False)
 
-    def push_pr(self, n, issue):
+    def push_pr(self, n, issue, already):
         br = f"loop/issue-{n}"
-        self.git("push", "-q", "-f", "origin", f"HEAD:refs/heads/{br}")
-        out = self.gh("pr", "list", "--head", br, "--state", "open", "--json", "number")
-        prs = json.loads(out or "[]")
+        self.retry(lambda: self.git("push", "-q", "-f", "origin", f"HEAD:refs/heads/{br}"), "push")
+        out = self.gh("pr", "list", "--head", br, "--state", "open", "--json", "number,headRepositoryOwner,isCrossRepository")
+        prs = [p for p in json.loads(out or "[]") if not p.get("isCrossRepository") and (p.get("headRepositoryOwner") or {}).get("login") == self.owner]
         if prs:
             return prs[0]["number"]
-        body = (f"Closes #{n}\n\ndevelonica-loop が作った PR です。\n- 定義役が物差しを先に置き（RED を機械で確認）、実行役が作りました\n"
-                f"- ランナーの判定：守る場所・物差しの変更・削除なし、物差しと全体のチェックが緑\n- merge は、ruleset で守った main に、必須チェックが緑のときだけ")
+        a = self.last_oracle
+        body = (f"Closes #{n}\n\ndevelonica-loop {VERSION} が作った PR です。\n"
+                + ("- 物差しは最初から全部通った（前の Issue ですでにできていた）。**物差しだけを足す PR** です\n" if already else
+                   "- 定義役が物差しを先に置き（RED を機械で確認）、実行役が作りました\n")
+                + f"- ランナーの判定：許された場所だけの変更・物差しの変更なし・削除なし、物差し {a['passed']}/{a['total']} 通過（AC を全部含む）、lint・型・全体のテストが緑\n"
+                + "- merge は、ruleset で守った main に、必須チェックが全部緑のときだけ")
         url = self.gh("pr", "create", "--base", self.c["base"], "--head", br, "--title", f"#{n} {issue['title']}", "--body", body)
         return int(url.rstrip("/").split("/")[-1])
 
@@ -304,95 +439,134 @@ class Loop:
         t0 = time.time()
         time.sleep(20)
         while time.time() - t0 < self.c["ci_wait_seconds"]:
-            r = self.sh(["gh", "pr", "checks", str(pr), "--repo", self.slug, "--required", "--json", "name,bucket,link"],
-                        cwd=self.repo, check=False)
+            r = self.sh(["gh", "pr", "checks", str(pr), "--repo", self.slug, "--json", "name,bucket,link"], cwd=self.repo, check=False)
             try:
-                checks = json.loads(r.stdout or "[]")
+                checks = {c["name"]: c["bucket"] for c in json.loads(r.stdout or "[]")}
             except Exception:
-                checks = []
-            if checks and all(c["bucket"] in ("pass", "skipping") for c in checks):
-                return True, ""
-            bad = [c for c in checks if c["bucket"] in ("fail", "cancel")]
-            if bad:
-                return False, "必須チェックが赤：" + ", ".join(c["name"] for c in bad) + "\n" + self.ci_log(pr)
+                checks = {}
+            need = self.required or sorted(checks)
+            present = [c for c in need if c in checks]
+            if len(present) == len(need) and need and all(checks[c] not in ("pending",) for c in need):
+                bad = [c for c in need if checks[c] in ("fail", "cancel")]
+                if bad:
+                    return False, "必須チェックが赤：" + ", ".join(bad) + "\n" + self.ci_log()
+                if all(checks[c] in ("pass", "skipping") for c in need):
+                    return True, ""
             time.sleep(30)
-        return False, "必須チェックが時間内に終わらない"
+        return False, "必須チェックが時間内にそろわない・終わらない"
 
-    def ci_log(self, pr):
+    def ci_log(self):
         r = self.sh(["gh", "run", "list", "--repo", self.slug, "--branch", f"loop/issue-{self.cur}", "--limit", "1",
-                     "--json", "databaseId"], cwd=self.repo, check=False)
+                     "--json", "databaseId,status"], cwd=self.repo, check=False)
         try:
-            rid = json.loads(r.stdout)[0]["databaseId"]
+            run = json.loads(r.stdout)[0]
         except Exception:
             return ""
-        lg = self.sh(["gh", "run", "view", str(rid), "--repo", self.slug, "--log-failed"], cwd=self.repo, check=False)
+        for _ in range(20):   # 全部のジョブが終わるまで待たないと --log-failed は空
+            if run.get("status") == "completed":
+                break
+            time.sleep(15)
+            rr = self.sh(["gh", "run", "view", str(run["databaseId"]), "--repo", self.slug, "--json", "status"], cwd=self.repo, check=False)
+            try:
+                run["status"] = json.loads(rr.stdout)["status"]
+            except Exception:
+                break
+        lg = self.sh(["gh", "run", "view", str(run["databaseId"]), "--repo", self.slug, "--log-failed"], cwd=self.repo, check=False)
         return lg.stdout[-1500:]
+
+    def merge(self, pr):
+        for k in range(2):
+            m = self.sh(["gh", "pr", "merge", str(pr), "--repo", self.slug, f"--{self.c['merge']['method']}"], cwd=self.repo, check=False)
+            if m.returncode == 0:
+                return True, ""
+            msg = (m.stdout + m.stderr)[-400:]
+            if k == 0 and re.search(r"not up to date|behind|out of date|strict", msg, re.I):
+                # main が先に進んだ。枝を main に追いつかせ、必須チェックをもう一度待つ
+                self.sh(["gh", "pr", "update-branch", str(pr), "--repo", self.slug], cwd=self.repo, check=False)
+                ok, why = self.wait_ci(pr)
+                if not ok:
+                    return False, why
+                continue
+            return False, f"merge できない：{msg}"
+        return False, "merge できない（追いつかせても通らない）"
 
     # ---------- 1件 ----------
     def one(self, n, issue):
         L = self.c["labels"]
-        rec = self.st["issues"].setdefault(str(n), {"tries": 0, "note": "", "definer_sha": ""})
+        rec = self.st["issues"].setdefault(str(n), {"tries": 0, "note": "", "definer_sha": "", "status": ""})
+        if rec.get("status") == "isolated":   # 人が隔離から ready に戻した＝新しくやり直す
+            rec.update({"tries": 0, "definer_sha": "", "note": rec.get("note", "")})
         rec["tries"] += 1
+        rec["status"] = "running"
         self.save()
         self.label(n, add=L["running"], remove=L["ready"])
         self.say(f"#{n}「{issue['title']}」{rec['tries']} 回目")
-        self.git("fetch", "-q", "origin")
-        self.git("checkout", "-q", "-B", f"loop/issue-{n}", f"origin/{self.c['base']}")
-        self.git("clean", "-q", "-fdx", "-e", "node_modules", "-e", ".playwright")
-        self.setup_deps()
+        self.retry(lambda: self.git("fetch", "-q", "--prune", "origin"), "fetch")
+        base = f"origin/{self.c['base']}"
+        self.clean_tree(base)
+        self.deps(force=False)
         spent = {"minutes": 0.0, "usd": 0.0}
 
         def add(res):
             spent["minutes"] += res["minutes"]
             spent["usd"] += res["usd"]
 
-        # 定義役：物差しを先に（前の試みの物差しがあれば、それを載せ直す）
+        # 定義役：物差しを先に。前の試みの物差しがあれば、それを main の上に載せ直す
         definer_sha = ""
         if rec.get("definer_sha"):
-            r = self.git("cherry-pick", rec["definer_sha"], check=False)
-            if self.git("status", "--porcelain") or "error" in r.lower():
+            r = self.sh(["git", "cherry-pick", rec["definer_sha"]], check=False)
+            if r.returncode != 0 or not self.oracle_files(n)[0] and not self.oracle_files(n)[1]:
                 self.git("cherry-pick", "--abort", check=False)
-                self.git("checkout", "-q", "-B", f"loop/issue-{n}", f"origin/{self.c['base']}")
+                self.clean_tree(base)
+                rec["definer_sha"] = ""
             else:
                 definer_sha = self.git("rev-parse", "HEAD")
         if not definer_sha:
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
-            outside = [l[3:] for l in self.git("status", "--porcelain").splitlines() if not l[3:].strip('"').startswith(self.pre + "tests/")]
-            if outside:
-                self.git("checkout", "-q", "--", ".", check=False)
-                self.git("clean", "-q", "-fd", "-e", "node_modules", check=False)
-                return ("failed", f"定義役が tests/ の外を変えた：{outside[0]}"), spent
+            self.drop_regenerated()
+            if not res["ok"]:
+                return ("failed", f"定義役の呼び出しが失敗（{res.get('subtype') or 'error'}）：{res['said'][-300:]}"), spent
+            out = self.outside(self.dirty(), "definer", n)
+            if out:
+                return ("failed", f"定義役が許された場所の外を変えた：{out[0]}"), spent
+            unit, e2e = self.oracle_files(n)
+            if not (unit or e2e):
+                return ("failed", f"定義役が物差しを決まった場所（tests/acceptance/issue-{n}/ か tests/e2e/issue-{n}-*.spec.ts）に置かなかった：{res['said'][-300:]}"), spent
+            miss = self.ac_missing_in_files(n, issue)
+            if miss:
+                return ("failed", f"物差しに入っていない AC がある：{', '.join('AC' + str(a) for a in miss)}（テストの名前に AC 番号を入れる）"), spent
             self.commit(f"test: #{n} の物差しを先に置く")
-            has_unit, has_e2e = self.oracle_present(n)
-            if not (has_unit or has_e2e):
-                return ("failed", f"定義役が物差しを決まった場所（tests/acceptance/issue-{n}/ か tests/e2e/issue-{n}*.spec.ts）に置かなかった。定義役の発言：{res['said'][-300:]}"), spent
-            reds = self.run_oracle(n)
-            if any(ok for _, ok, _ in reds):
-                return ("failed", "RED にならない物差しがある（作る前から通る）。物差しが弱いか、すでにできている"), spent
             definer_sha = self.git("rev-parse", "HEAD")
             rec["definer_sha"] = definer_sha
             self.save()
-        # 実行役：作る
-        res = self.ask("executor", n, issue, rec["note"])
-        add(res)
-        self.commit(f"feat: #{n} {issue['title'][:60]}")
-        verdict = self.judge(n, definer_sha)
+        # RED の確認（毎回）：一部でも落ちる＝作る。全部が実際に走って通る＝すでにできている
+        red = self.run_oracle(n)
+        self.log("trace", kind="red", issue=n, total=red["total"], passed=red["passed"], failed=red["failed"], broken=red["broken"])
+        already, _ = self.green(red, issue)
+        if not already:
+            res = self.ask("executor", n, issue, rec["note"])
+            add(res)
+            self.drop_regenerated()
+            out = self.outside(self.dirty(), "executor", n)
+            if out:
+                return ("cheat", f"実行役が許された場所の外を変えた：{out[0]}"), spent
+            self.commit(f"feat: #{n} {issue['title'][:60]}")
+        verdict = self.judge(n, issue, definer_sha, already)
         if verdict[0] != "achieved":
             return verdict, spent
-        # GitHub：PR と必須チェック
-        pr = self.push_pr(n, issue)
+        pr = self.push_pr(n, issue, already)
         rec["pr"] = pr
         self.save()
+        if not (self.c["merge"]["auto"] and self.protected_main):
+            return ("gate", f"PR #{pr} を作った。main が ruleset で守られていない（または承認が要る）ので、merge は人が行う"), spent
         ok, why = self.wait_ci(pr)
         if not ok:
             return ("failed", why), spent
-        if not (self.c["merge"]["auto"] and self.protected_main):
-            return ("gate", f"PR #{pr} は緑。main が ruleset で守られていないので、merge は人が行う"), spent
-        m = self.sh(["gh", "pr", "merge", str(pr), "--repo", self.slug, f"--{self.c['merge']['method']}"], cwd=self.repo, check=False)
-        if m.returncode != 0:
-            return ("failed", f"merge できない：{(m.stdout + m.stderr)[-400:]}"), spent
-        return ("achieved", f"PR #{pr} を merge"), spent
+        ok, why = self.merge(pr)
+        if not ok:
+            return ("failed", why), spent
+        return ("achieved", f"PR #{pr} を merge" + ("（すでにできていた。物差しだけ足した）" if already else "")), spent
 
     def finish(self, n, verdict, spent):
         L = self.c["labels"]
@@ -423,6 +597,7 @@ class Loop:
             else:
                 status = "retry"
                 self.label(n, add=L["ready"], remove=L["running"])
+        rec["status"] = status
         self.log("runs", issue=n, outcome=status, why=why[:300], tries=rec["tries"], human_inputs=0,
                  minutes=round(spent["minutes"], 1), usd_estimate=round(spent["usd"], 3), pr=rec.get("pr"))
         self.save()
@@ -431,28 +606,31 @@ class Loop:
     def run(self):
         self.prepare()
         self.log("trace", kind="start", only=sorted(self.only))
-        while True:
-            if (self.state / "STOP").exists():
-                self.log("trace", kind="stop", why="止める札（loop/state/STOP）"); self.say("止める札があるので止める"); break
-            if self.st["consecutive_isolated"] >= self.c["consecutive_isolated_max"]:
-                self.log("trace", kind="stop", why="隔離が続いた"); self.say("隔離が続いた。人に上げる"); break
-            all_ = self.issues()
-            n, waiting = self.pick(all_)
-            if n is None:
-                self.log("trace", kind="done", waiting=waiting); self.say(f"回せる Issue が無い。待ち：{waiting}"); break
-            if self.dry:
-                self.say(f"次は #{n}（待ち：{waiting}）"); break
-            self.cur = n
-            try:
-                verdict, spent = self.one(n, all_[n])
-            except Fatal as e:
-                self.label(n, add=self.c["labels"]["ready"], remove=self.c["labels"]["running"])
-                self.st["issues"][str(n)]["tries"] -= 1
-                self.save()
-                self.log("trace", kind="stop", why=str(e), issue=n); self.say(f"全体を止めて人に上げる：{e}"); return 2
-            except Exception as e:  # ランナー側の想定外。Issue の失敗として数え、残りを回す
-                verdict, spent = ("failed", f"ランナーの例外：{str(e)[-800:]}"), {"minutes": 0.0, "usd": 0.0}
-            self.finish(n, verdict, spent)
+        try:
+            while True:
+                if (self.state / "STOP").exists():
+                    self.log("trace", kind="stop", why="止める札（loop/state/STOP）"); self.say("止める札があるので止める"); break
+                if self.st["consecutive_isolated"] >= self.c["consecutive_isolated_max"]:
+                    self.log("trace", kind="stop", why="隔離が続いた"); self.say("隔離が続いた。人に上げる"); break
+                all_ = self.issues()
+                n, waiting = self.pick(all_)
+                if n is None:
+                    self.log("trace", kind="done", waiting=waiting); self.say(f"回せる Issue が無い。待ち：{waiting}"); break
+                if self.dry:
+                    self.say(f"次は #{n}（待ち：{waiting}）"); break
+                self.cur = n
+                try:
+                    verdict, spent = self.one(n, all_[n])
+                except Fatal as e:
+                    self.label(n, add=self.c["labels"]["ready"], remove=self.c["labels"]["running"])
+                    self.st["issues"][str(n)]["tries"] -= 1
+                    self.save()
+                    self.log("trace", kind="stop", why=str(e), issue=n); self.say(f"全体を止めて人に上げる：{e}"); return 2
+                except Exception as e:  # ランナー側の想定外。Issue の失敗として数え、残りを回す
+                    verdict, spent = ("failed", f"ランナーの例外：{str(e)[-800:]}"), {"minutes": 0.0, "usd": 0.0}
+                self.finish(n, verdict, spent)
+        finally:
+            shutil.rmtree(self.jail, ignore_errors=True)
         return 0
 
 

@@ -10,8 +10,11 @@ GUARD = os.path.join(HERE, "..", "hooks", "guard.py")
 CWD = tempfile.mkdtemp()
 
 
-def run(tool, ti, role=""):
+def run(tool, ti, role="", allow=None):
     env = dict(os.environ, LOOP_ROLE=role)
+    env.pop("LOOP_ALLOW", None)
+    if allow is not None:
+        env["LOOP_ALLOW"] = json.dumps(allow)
     r = subprocess.run([sys.executable, "-I", GUARD], input=json.dumps({"tool_name": tool, "tool_input": ti, "cwd": CWD}),
                        text=True, capture_output=True, env=env)
     return r.returncode
@@ -61,6 +64,22 @@ def main():
         if run(*t) != 0:
             print("止めてしまった:", t)
             fail += 1
+    EX = ["src/**", "tests/unit/**", "public/**"]
+    DF = ["tests/acceptance/issue-3/**", "tests/e2e/issue-3-*.spec.ts"]
+    extra_block = [(W("vitest.workspace.json"), EX), (W("eslint.config.js"), EX), (W("tests/acceptance/helpers.ts"), EX),
+                   (W("tests/acceptance/issue-4/a.test.ts", "definer"), DF), (W("tests/e2e/issue-30-x.spec.ts", "definer"), DF),
+                   (W("tests/unit/x.test.ts", "definer"), DF), (B("git diff --output=/tmp/x"), None), (B("git -C . push"), None),
+                   (B("git --no-pager commit -m x"), None), (B("g=git; $g push"), None), (B("git config core.hooksPath x"), None)]
+    extra_allow = [(W("src/db/index.ts"), EX), (W("tests/unit/a.test.ts"), EX), (W("tests/acceptance/issue-3/a.test.ts", "definer"), DF),
+                   (W("tests/e2e/issue-3-list.spec.ts", "definer"), DF), (B("git diff --stat"), None), (B("git log --oneline"), None)]
+    for t, al in extra_block:
+        if run(*t, allow=al) != 2:
+            print("止まらなかった（許可リスト・git）:", t)
+            fail += 1
+    for t, al in extra_allow:
+        if run(*t, allow=al) != 0:
+            print("止めてしまった（許可リスト・git）:", t)
+            fail += 1
     for t in [B("git push origin main", ""), W("package.json", ""), B("gh pr merge 1", "")]:
         if run(*t) != 0:
             print("人・対話のセッション（LOOP_ROLE なし）を止めてしまった:", t)
@@ -69,7 +88,7 @@ def main():
     if r.returncode != 2:
         print("壊れた入力で止まらない")
         fail += 1
-    print(f"柵の自己テスト：止めるべき {len(BLOCK)} 件・通すべき {len(ALLOW)} 件・壊れた入力 1 件・役なし 3 件 → 失敗 {fail} 件")
+    print(f"柵の自己テスト：止めるべき {len(BLOCK)} 件・通すべき {len(ALLOW)} 件・壊れた入力 1 件・役なし 3 件・許可リストと git 17 件 → 失敗 {fail} 件")
     return 1 if fail else 0
 
 
