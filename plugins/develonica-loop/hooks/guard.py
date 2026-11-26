@@ -5,6 +5,7 @@
   2. 守る場所への書き込み：loop/ .github/ .claude/ specs/ docs/vision-install.md package.json package-lock.json .git/
   3. 役ごとの範囲：LOOP_ROLE=definer は tests/ の下だけ。LOOP_ROLE=executor は物差し（tests/acceptance・tests/e2e）に触れない
 
+LOOP_ROLE が無い（人や対話のセッション）ときは何も止めない。
 これは「無効にされうる1枚目」。本当に止めるのはランナーの判定と GitHub の ruleset・必須チェック。
 壊れた入力は止める側に倒す（fail-closed）。
 """
@@ -80,6 +81,10 @@ def check_bash(cmd, role):
 
 
 def main():
+    # ランナーが起こした AI（LOOP_ROLE が付いている）だけを止める。人や対話の保守は止めない
+    # （誰にでも効く最後の柵は GitHub の ruleset と必須チェック）
+    if not os.environ.get("LOOP_ROLE"):
+        sys.exit(0)
     try:
         data = json.load(sys.stdin)
     except Exception:

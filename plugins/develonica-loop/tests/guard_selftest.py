@@ -17,11 +17,11 @@ def run(tool, ti, role=""):
     return r.returncode
 
 
-def B(c, role=""):
+def B(c, role="executor"):
     return ("Bash", {"command": c}, role)
 
 
-def W(p, role=""):
+def W(p, role="executor"):
     return ("Write", {"file_path": p}, role)
 
 
@@ -39,7 +39,7 @@ BLOCK = [
     W("tests/acceptance/issue-3/a.test.ts", "executor"), W("tests/e2e/issue-9.spec.ts", "executor"),
     B("cp x tests/acceptance/issue-3/a.test.ts", "executor"), B("echo x > tests/e2e/a.spec.ts", "executor"),
     W("src/domain/task.ts", "definer"), B("echo x > src/a.ts", "definer"),
-    ("Edit", {"file_path": "loop/state/x"}, ""), ("MultiEdit", {"file_path": "specs/a.md"}, "executor"),
+    ("Edit", {"file_path": "loop/state/x"}, "executor"), ("MultiEdit", {"file_path": "specs/a.md"}, "executor"),
 ]
 ALLOW = [
     B("npx vitest run tests/acceptance/issue-3"), B("npm run lint"), B("npm run typecheck"), B("npm ci"), B("npm install"),
@@ -61,11 +61,15 @@ def main():
         if run(*t) != 0:
             print("止めてしまった:", t)
             fail += 1
-    r = subprocess.run([sys.executable, "-I", GUARD], input="not json", text=True, capture_output=True)
+    for t in [B("git push origin main", ""), W("package.json", ""), B("gh pr merge 1", "")]:
+        if run(*t) != 0:
+            print("人・対話のセッション（LOOP_ROLE なし）を止めてしまった:", t)
+            fail += 1
+    r = subprocess.run([sys.executable, "-I", GUARD], input="not json", text=True, capture_output=True, env=dict(os.environ, LOOP_ROLE="executor"))
     if r.returncode != 2:
         print("壊れた入力で止まらない")
         fail += 1
-    print(f"柵の自己テスト：止めるべき {len(BLOCK)} 件・通すべき {len(ALLOW)} 件・壊れた入力 1 件 → 失敗 {fail} 件")
+    print(f"柵の自己テスト：止めるべき {len(BLOCK)} 件・通すべき {len(ALLOW)} 件・壊れた入力 1 件・役なし 3 件 → 失敗 {fail} 件")
     return 1 if fail else 0
 
 

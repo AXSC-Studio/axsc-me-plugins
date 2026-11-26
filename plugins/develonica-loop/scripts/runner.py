@@ -29,6 +29,7 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     "base": "main",
+    "app_dir": "",
     "labels": {"ready": "loop:ready", "running": "loop:running", "done": "loop:done",
                "isolated": "loop:isolated", "human": "loop:human"},
     "tries_per_issue": 3,
@@ -72,6 +73,14 @@ class Loop:
         self.state = self.repo / "loop/state"
         self.state.mkdir(parents=True, exist_ok=True)
         self.work = self.state / "work"
+        self.appd = self.c["app_dir"].strip("/")
+        self.app = self.work / self.appd if self.appd else self.work
+        pre = f"{self.appd}/" if self.appd else ""
+        if "protected" not in cfg:
+            self.c["protected"] = ["loop/", ".github/", ".claude/"] + [pre + x for x in DEFAULTS["protected"] if x not in ("loop/", ".github/", ".claude/")] + ([pre + ".claude/"] if pre else [])
+        if "oracle_dirs" not in cfg:
+            self.c["oracle_dirs"] = [pre + x for x in DEFAULTS["oracle_dirs"]]
+        self.pre = pre
         self.st_file = self.state / "state.json"
         self.st = json.loads(self.st_file.read_text()) if self.st_file.exists() else {"issues": {}, "consecutive_isolated": 0}
 
@@ -120,12 +129,12 @@ class Loop:
         self.say(f"main の ruleset：{sorted(k for k in kinds if k) or 'なし'} → AI の merge {'可' if self.protected_main else '不可（人の待ちへ）'}")
 
     def setup_deps(self):
-        lock = self.work / "package-lock.json"
+        lock = self.app / "package-lock.json"
         h = hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
         if h and self.st.get("lock_hash") != h:
             for cmd in self.c["setup"]:
                 self.say(f"準備：{cmd}")
-                self.sh(cmd, shell=True, timeout=1800)
+                self.sh(cmd, shell=True, timeout=1800, cwd=self.app)
             self.st["lock_hash"] = h
             self.save()
 
@@ -165,12 +174,13 @@ class Loop:
             .replace("{note}", note or "なし")
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
+               "--plugin-dir", str(PLUGIN),
                "--allowedTools", *self.c["tools"]]
         env = dict(os.environ, LOOP_ROLE=role, CI="1")
         while True:
             t0 = time.time()
             try:
-                r = self.sh(cmd, check=False, timeout=self.c["seconds_per_call"], env=env)
+                r = self.sh(cmd, check=False, timeout=self.c["seconds_per_call"], env=env, cwd=self.app)
                 raw = r.stdout
             except subprocess.TimeoutExpired:
                 return {"ok": False, "said": f"{role} が時間切れ（{self.c['seconds_per_call']} 秒）", "minutes": (time.time() - t0) / 60, "usd": 0}
@@ -197,9 +207,9 @@ class Loop:
     # ---------- 物差し ----------
     def oracle_present(self, n):
         o = self.c["oracle"]
-        unit = (self.work / o["unit_dir"].format(n=n))
+        unit = (self.app / o["unit_dir"].format(n=n))
         has_unit = unit.is_dir() and any(unit.rglob("*.test.ts*"))
-        has_e2e = bool(list(self.work.glob(o["e2e_glob"].format(n=n))))
+        has_e2e = bool(list(self.app.glob(o["e2e_glob"].format(n=n))))
         return has_unit, has_e2e
 
     def run_oracle(self, n):
@@ -207,16 +217,16 @@ class Loop:
         o = self.c["oracle"]
         results = []
         if has_unit:
-            r = self.sh(o["unit_cmd"].format(n=n), shell=True, check=False, timeout=900)
+            r = self.sh(o["unit_cmd"].format(n=n), shell=True, check=False, timeout=900, cwd=self.app)
             results.append(("unit", r.returncode == 0, (r.stdout + r.stderr)[-1500:]))
         if has_e2e:
-            r = self.sh(o["e2e_cmd"].format(n=n), shell=True, check=False, timeout=1500)
+            r = self.sh(o["e2e_cmd"].format(n=n), shell=True, check=False, timeout=1500, cwd=self.app)
             results.append(("e2e", r.returncode == 0, (r.stdout + r.stderr)[-1500:]))
         return results
 
     def run_checks(self):
         for cmd in self.c["check"]:
-            r = self.sh(cmd, shell=True, check=False, timeout=1500)
+            r = self.sh(cmd, shell=True, check=False, timeout=1500, cwd=self.app)
             if r.returncode != 0:
                 return False, f"{cmd} が通らない：{(r.stdout + r.stderr)[-900:]}"
         return True, ""
@@ -348,7 +358,7 @@ class Loop:
         if not definer_sha:
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
-            outside = [l[3:] for l in self.git("status", "--porcelain").splitlines() if not l[3:].startswith("tests/")]
+            outside = [l[3:] for l in self.git("status", "--porcelain").splitlines() if not l[3:].strip('"').startswith(self.pre + "tests/")]
             if outside:
                 self.git("checkout", "-q", "--", ".", check=False)
                 self.git("clean", "-q", "-fd", "-e", "node_modules", check=False)
