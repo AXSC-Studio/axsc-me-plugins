@@ -355,8 +355,11 @@ class Loop:
     def dirty(self):
         """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
         rows = []
-        for l in self.git("status", "--porcelain", "-uall", "--no-renames").splitlines():
-            rows.append(l[3:].strip().strip('"'))
+        # git() は前後の空白を消すので使わない（" M path" の先頭の空白が消えると、パスが1文字欠ける）
+        out = self.sh(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
+        for e in out.split("\0"):
+            if len(e) > 3:
+                rows.append(e[3:])
         return rows
 
     def outside(self, paths, role, n):
