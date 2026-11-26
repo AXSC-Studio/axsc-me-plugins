@@ -1,0 +1,19 @@
+---
+name: loop-issue
+description: Write GitHub Issues that a loop can finish without a human (one outcome, narrow scope, numbered acceptance criteria, dependencies). Use when writing or splitting Issues for develonica-loop. 日本語：ループが人なしで終えられる Issue の書き方。
+---
+
+# ループが終えられる Issue
+
+1件の Issue は、次の6つを満たすように書きます。
+
+1. **成果は1つ**：題は「〜できる」の1文
+2. **範囲が狭い**：1回の実装で数ファイル。画面とロジックは分けてよい
+3. **受け入れ条件に番号**：`AC1` `AC2` …。どれもテストで合否が決まる文にする（「使いやすい」は不可）
+4. **境い目を書く**：空・最大長・日付の境・並び順の同点
+5. **前提を書く**：本文に `依存: #3, #5` の1行（ランナーはこれを読んで順番を決める）
+6. **関係する spec を書く**：`仕様: specs/xxx.md`
+
+画面の Issue には「E2E で確かめる」と書き、見るべき要素を `data-testid` で決めておくと、物差しが安定します。
+書き終えたら `loop:ready` のラベルを付けると、ランナーの待ち行列に入ります。
+Vision Install（`docs/vision-install.md`）を変える Issue はループに入れません。人が扱います。

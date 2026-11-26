@@ -1,0 +1,10 @@
+{
+  "name": "develonica-loop",
+  "displayName": "Develonica Loop",
+  "version": "0.1.0",
+  "description": "Run GitHub Issues to merge with no human prompts: a definer writes failing tests first, an executor builds, a machine judge and GitHub required checks decide. Hooks fence off irreversible actions.",
+  "author": { "name": "Develonica (Axla Inc.)", "url": "https://github.com/AXSC-Studio" },
+  "homepage": "https://github.com/AXSC-Studio/develonica-io-plugins",
+  "license": "MIT",
+  "keywords": ["loop-engineering", "autonomous", "tdd", "github", "ci"]
+}

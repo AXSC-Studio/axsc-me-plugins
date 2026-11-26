@@ -1,0 +1,22 @@
+---
+name: loop-setup
+description: Set up a repository so develonica-loop can run its Issues unattended (loop/config.json, labels, CI guard, main ruleset). Use when someone says "set up the loop", "prepare this repo for develonica-loop", or before the first run. 日本語：リポジトリにループを入れる準備（設定・ラベル・CI の柵・main の ruleset）。
+---
+
+# ループを入れる準備
+
+順番が大事です。**判定と柵が先、起こす仕組みは最後**。
+
+1. `loop/config.json` を作る（`${CLAUDE_PLUGIN_ROOT}/templates/config.json` を写し、`repo` を `OWNER/REPO` に）。`loop/state/` は `.gitignore` に入れる
+2. `loop/ci-guard.sh` を置く（`templates/ci-guard.sh`）。CI に `loop-guard` という名前の job を作り、PR で `bash loop/ci-guard.sh origin/main` を走らせる
+3. CI に `check`（lint・型・単体と受け入れのテスト）と `e2e`（Playwright）の job を作る。job の名前は ruleset の必須チェックの名前と同じにする
+4. ラベルを作る：`loop:ready` `loop:running` `loop:done` `loop:isolated` `loop:human`
+5. **人間ゲート**：main に ruleset を入れる（`templates/ruleset.json`：PR 必須・必須チェック3つ・force push と削除の禁止）。
+   `gh api repos/OWNER/REPO/rulesets -X POST --input templates/ruleset.json`。これは設定の変更なので、人が行うか、人の明示の許可を得てから行う
+6. プロジェクトの設定でこのプラグインを有効にする：`claude plugin install develonica-loop@develonica-io-plugins --scope project`
+7. 確かめる：
+   - `python3 -I ${CLAUDE_PLUGIN_ROOT}/tests/guard_selftest.py` が失敗 0 件
+   - `gh api repos/OWNER/REPO/rules/branches/main` に `pull_request` と `required_status_checks` が出る
+   - `python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo . --dry-run` が次の Issue を言う
+
+ruleset が無い main では、ランナーは merge しません（緑の PR を `loop:human` に積むだけ）。

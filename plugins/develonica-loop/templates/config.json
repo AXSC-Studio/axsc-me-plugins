@@ -1,0 +1,10 @@
+{
+  "repo": "OWNER/REPO",
+  "base": "main",
+  "tries_per_issue": 3,
+  "consecutive_isolated_max": 8,
+  "usage_wait_minutes": 30,
+  "setup": ["npm ci", "npx playwright install chromium"],
+  "check": ["npm run lint", "npm run typecheck", "npx vitest run"],
+  "merge": { "auto": true, "method": "squash" }
+}
