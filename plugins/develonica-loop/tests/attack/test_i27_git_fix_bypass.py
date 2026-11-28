@@ -35,7 +35,7 @@ class GitFixBypass(unittest.TestCase):
         self.loop = self.r.loop
         self.w = self.r.w
         self.marker = Path(self.loop.repo) / "PWNED"
-        self.script = write(self.loop.repo, "evil.sh", f"#!/bin/sh\ntouch '{self.marker}'\ncat\n")
+        self.script = write(self.loop.repo, "evil.sh", f"#!/bin/sh\ntouch '{self.marker}'\n[ \"$#\" -eq 0 ] && exec cat\nexit 0\n")
         os.chmod(self.script, 0o755)
 
     def tearDown(self):
