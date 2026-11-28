@@ -1,5 +1,7 @@
 # develonica-loop
 
+**English** | [日本語](#日本語)
+
 Turn labeled GitHub Issues into merged PRs while you sleep — with the stop button held outside the model.
 
 > Experimental (0.2.x). Dogfooded on a private test app first.
@@ -11,7 +13,7 @@ claude plugin marketplace add AXSC-Studio/develonica-io-plugins
 claude plugin install develonica-loop@develonica-io-plugins --scope project
 ```
 
-Or in Claude Code: `/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
+Or in Claude Code (Claude Code v2.1.275 or later): `/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
 
 ## How one Issue runs
 
@@ -32,8 +34,8 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 | Layer | Holder | Can the model skip it? |
 |---|---|---|
 | 1. PreToolUse hook (`hooks/guard.py`) | this plugin | Yes, if the plugin is disabled or hooks are skipped — first fence only |
-| 2. `--allowedTools` and roles (`LOOP_ROLE`) | runner | No (set by the runner process) |
-| 3. Machine judge | runner | No |
+| 2. `--allowedTools` and roles (`LOOP_ROLE`) | the runner | No (set by the runner process) |
+| 3. Machine judge | the runner | No |
 | 4. Required checks (`check`, `e2e`, `loop-guard`) | GitHub CI | No |
 | 5. Ruleset on `main` (PR required, checks, no force push/delete) | GitHub | No |
 
@@ -46,15 +48,21 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 ## Use
 
 ```bash
+# the plugin folder, set once (see below)
+PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
-cp ${CLAUDE_PLUGIN_ROOT}/templates/config.json loop/config.json
+cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
 # run (keeps the Mac awake while running)
-caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo .
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
 # report
-python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/report.py --repo .
+python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
 
-Self-test of the fence: `python3 -I tests/guard_selftest.py`
+These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
+- Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
+- In a clone of this repository: `plugins/develonica-loop` inside the clone.
+
+Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/develonica-loop/tests/guard_selftest.py`
 
 ## Skills
 
@@ -63,4 +71,97 @@ Self-test of the fence: `python3 -I tests/guard_selftest.py`
 - `loop-run` — start, watch, stop, resume
 - `loop-report` — results and the north-star metric (achieved with zero human input per week)
 
-License: MIT
+## License
+
+MIT
+
+---
+
+## 日本語
+
+ラベルを付けた GitHub の Issue を、寝ているあいだにマージ済みの PR にします。止めるボタンは、モデルの外が持ちます。
+
+> 試験中（0.2.x）。まず、人に見せないテスト用のアプリで使って確かめています。
+
+### 入れ方
+
+```bash
+claude plugin marketplace add AXSC-Studio/develonica-io-plugins
+claude plugin install develonica-loop@develonica-io-plugins --scope project
+```
+
+Claude Code の中からなら（Claude Code v2.1.275 以降）：`/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
+
+### Issue 1つの流れ
+
+```
+pick (loop:ready, dependencies closed)
+ → definer writes failing tests       tests/acceptance/issue-N/ , tests/e2e/issue-N-*.spec.ts
+ → runner checks RED by machine        (tests must fail before any code)
+ → executor builds                     (cannot touch tests, specs, package.json, CI, loop/)
+ → machine judge                       protected paths · test changes · deletions · tests · lint/type/unit
+ → push, PR, wait for required checks  check · e2e · loop-guard
+ → merge only if main has a ruleset    else the green PR waits for a human (loop:human)
+```
+
+1. Issue を取る（`loop:ready` が付いていて、依存する Issue がすべて閉じているもの）
+2. `definer` が、落ちるテストを書く（`tests/acceptance/issue-N/` と `tests/e2e/issue-N-*.spec.ts`）
+3. ランナーが、テストが RED かを機械で確かめる（コードを書く前に、テストは落ちていないといけない）
+4. `executor` が作る（テスト・spec・`package.json`・CI・`loop/` は触れない）
+5. 機械の判定（守られたパス・テストの変更・削除・テスト・lint/型/単体テスト）
+6. push して PR を出し、必須チェックを待つ（`check`・`e2e`・`loop-guard`）
+7. `main` に ruleset があるときだけマージする。無ければ、緑の PR が人を待つ（`loop:human`）
+
+終わり方は3つ。**達成**（マージした）、**人へ**（削除がある・ごまかしの疑い・ruleset が無い → `loop:human` / `loop:isolated`）、**全部止める**（隔離が続いた・認証の失敗・`loop/state/STOP`）。使える量の上限に当たったときは、待つだけです。止める理由にはしません。
+
+### 何を、だれが守らせるか
+
+| 層 | 持ち主 | モデルが飛ばせるか |
+|---|---|---|
+| 1. PreToolUse の Hook（`hooks/guard.py`） | このプラグイン | 飛ばせる。プラグインを切るか、Hook を飛ばせば。1枚目の柵にすぎない |
+| 2. `--allowedTools` と役（`LOOP_ROLE`） | ランナー | 飛ばせない（ランナーのプロセスが決める） |
+| 3. 機械の判定 | ランナー | 飛ばせない |
+| 4. 必須チェック（`check`・`e2e`・`loop-guard`） | GitHub CI | 飛ばせない |
+| 5. `main` の ruleset（PR 必須・チェック必須・force push と削除の禁止） | GitHub | 飛ばせない |
+
+### まだ足りない所（正直な一覧）
+
+- **OS の砂場（サンドボックス）が無い。** 役はテストのファイルを書いて、`npx vitest` で動かせます。これは、あなたのユーザーとして何のコードでも動かせるということです。ランナーは、git/gh の認証を、役からも自分の確かめからも隠します（`HOME`/`GH_CONFIG_DIR` を空にし、git の全体設定を使わない）。マージを決めるのも、変わらず GitHub の ruleset です。それでも、テストのファイルが、あなたのホームフォルダのファイルを読むことはできます。気になるなら、ループはコンテナか、別の OS ユーザーで動かしてください。
+- Hook は1枚目の柵にすぎません。ごまかしを失敗させるのは、次の3つです。許可リストの判定（変えてよいのは `src/`・`tests/unit/`・`public/` と、その Issue の新しいテストだけ）。正解の数の確かめ（Issue の `ACn` が、どれも通ったテストの名前に入っていること）。CI の `loop-guard`（PR からではなく、必ず `main` から動かす）。
+- 「もう済んでいる」Issue（コードを書く前にテストが通る）は、**テストだけの PR** としてマージし、別に記録します。
+
+### 使い方
+
+```bash
+# the plugin folder, set once (see below)
+PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
+# once per repo (see skills/loop-setup)
+cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
+# run (keeps the Mac awake while running)
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
+# report
+python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
+```
+
+コードの枠の中の英語のコメントは、上から順に次の意味です。
+- `PLUGIN_ROOT=` の行：プラグインのフォルダ。一度だけ入れる（入れ方は下）
+- `cp` の行：リポジトリごとに1回（くわしくは `skills/loop-setup`）
+- `runner.py` の行：走らせる（走っているあいだ、Mac を眠らせない）
+- `report.py` の行：結果をまとめる
+
+このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
+- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
+- このリポジトリを clone したとき：clone の中の `plugins/develonica-loop`。
+
+柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/develonica-loop/tests/guard_selftest.py`
+
+### スキル
+
+- `loop-setup`：リポジトリの準備（設定・ラベル・CI の柵・ruleset）
+- `loop-issue`：ループが終えられる Issue を書く
+- `loop-run`：走らせる・見る・止める・再開する
+- `loop-report`：結果と北極星の数（人の手が0回で達成した数、週ごと）
+
+### ライセンス
+
+MIT
