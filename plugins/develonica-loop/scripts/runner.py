@@ -951,6 +951,9 @@ class Loop:
             self.new_box()
         else:
             self._box = Path(box)
+        # 記録に残す（#84）：包んで走らせた命令の1つずつに、砂場の道具・使った箱・命令
+        self.log("trace", kind="sandboxed", tool=name, box=os.path.realpath(str(self._box)),
+                 command=" ".join(str(a) for a in argv), net=net)
         git_dir = [os.path.realpath(os.path.join(str(self.work), ".git")), os.path.join(str(self.work), ".git")]
         argv = [str(a) for a in argv]
         if name == "sandbox-exec":
@@ -1143,9 +1146,15 @@ class Loop:
     def ask(self, role, n, issue, note):
         prompt = agent_prompt(role, n, issue, note)
         self.need_sandbox(role)
+        role_settings = self.role_sandbox_settings()
+        sb = role_settings["sandbox"]
+        # 記録に残す砂場のこと（#84）：どの砂場で、使えないときは起きない設定で、どこを読めず・書けないか
+        sandbox_rec = {"sandbox": "claude-code", "failIfUnavailable": sb.get("failIfUnavailable") is True,
+                       "denyRead": list(sb.get("filesystem", {}).get("denyRead", [])),
+                       "denyWrite": list(sb.get("filesystem", {}).get("denyWrite", []))}
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
-               "--settings", json.dumps(self.role_sandbox_settings()),
+               "--settings", json.dumps(role_settings),
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
         allow = [p.format(n=n) for p in self.c["allow"][role]]
         # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
@@ -1184,7 +1193,7 @@ class Loop:
             mins = (time.time() - t0) / 60
             res = {"ok": not failed_call, "said": text[-1500:], "minutes": mins,
                    "usd": float(out.get("total_cost_usd", 0) or 0), "turns": out.get("num_turns"), "subtype": out.get("subtype", "")}
-            self.log("roles", issue=n, role=role, **{k: v for k, v in res.items() if k != "said"}, said=text[-600:])
+            self.log("roles", issue=n, role=role, **{k: v for k, v in res.items() if k != "said"}, **sandbox_rec, said=text[-600:])
             return res
 
     # ---------- 物差し ----------
