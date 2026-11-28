@@ -3,7 +3,9 @@
 止めるもの（exit 2。理由の文が AI に返る）：
   1. 不可逆な操作：push・merge・commit・履歴の書き換え・Secret/ラベル/ruleset の変更・公開・削除
   2. 守る場所への書き込み：loop/ .github/ .claude/ specs/ docs/vision-install.md package.json package-lock.json .git/
-  3. 役ごとの範囲：LOOP_ROLE=definer は tests/ の下だけ。LOOP_ROLE=executor は物差し（tests/acceptance・tests/e2e）に触れない
+  3. 役ごとの範囲：LOOP_ROLE=definer は tests/ の下だけ。LOOP_ROLE=executor は物差し（tests/acceptance・tests/e2e）に触れない。
+     LOOP_ROLE=auditor（監査役・オーディン）は攻撃の台本の場所（tests/attack/**）だけ。Bash の書き込みも、
+     書き先が tests/attack/ の中だと読み取れないものは止める（読めないものは止める側に倒す）
 
 LOOP_ROLE が無い（人や対話のセッション）ときは何も止めない。
 これは「無効にされうる1枚目」。本当に止めるのはランナーの判定と GitHub の ruleset・必須チェック。
@@ -12,10 +14,15 @@ LOOP_ROLE が無い（人や対話のセッション）ときは何も止めな�
 import json
 import os
 import re
+import shlex
 import sys
 
 PROTECTED = ("loop/", ".github/", ".claude/", "specs/", "docs/vision-install.md", "package.json", "package-lock.json")
 ORACLE = ("tests/acceptance/", "tests/e2e/")
+ATTACK = "tests/attack/"
+# 監査役の Bash で「書く」命令。WRITE_ALL は引数の全部、WRITE_DEST は最後の引数（書き先）を確かめる
+WRITE_ALL = {"touch", "mkdir", "truncate", "tee", "rm", "rmdir", "unlink", "mv"}
+WRITE_DEST = {"cp", "ln", "install", "rsync"}
 
 BASH_DENY = [
     (r"\bgit\b[^|;&]*\s--output(=|\s)", "git の --output（任意のファイルへの書き込み）"),
@@ -86,6 +93,53 @@ def check_path(rel, role):
         deny(f"実行役は物差し（{rel}）を変えられない。物差しが間違っていると思うなら、理由を書いて終える")
     if role == "definer" and not low.startswith("tests/"):
         deny(f"定義役が書けるのは tests/ の下だけ：{rel}")
+    # 監査役の場所は大文字・小文字を区別する（Tests/Attack/ は外）
+    if role == "auditor" and not (rel.startswith(ATTACK) and len(rel) > len(ATTACK)):
+        deny(f"監査役が書けるのは攻撃の台本の場所（{ATTACK}）の中だけ：{rel}")
+
+
+def in_attack(target, dir_ok=False):
+    """Bash の書き先が tests/attack/ の中だと、字面だけで言い切れるか。言い切れないものは False（止める側）。"""
+    t = target.strip("'\"")
+    if t == "/dev/null":
+        return True
+    if not t or t.startswith("/") or any(c in t for c in "$`~\\*?[{"):
+        return False
+    parts = [x for x in t.split("/") if x not in ("", ".")]
+    if ".." in parts:
+        return False
+    rel = "/".join(parts)   # 大文字・小文字は区別する（Tests/Attack/ は外）
+    if rel.startswith(ATTACK) and len(rel) > len(ATTACK):
+        return True
+    return dir_ok and rel == ATTACK.rstrip("/")
+
+
+def check_auditor_bash(flat):
+    # リダイレクト（> >> &> >|）の書き先。2>&1 のような向け直しは書き込みではない
+    plain = re.sub(r"\d*>&(\d+|-)", "", flat)
+    for m in re.finditer(r"(?:\d|&)?>>?\|?\s*([^\s;&|<>()]*)", plain):
+        if not in_attack(m.group(1)):
+            deny(f"監査役はリダイレクトで {ATTACK} の外に書けない：{m.group(1) or '（書き先が読めない）'}")
+    for seg in re.split(r"\|\||&&|[;|&\n]", flat):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            deny("監査役の命令を読めない（止める側に倒す）")
+        for i, tok in enumerate(toks):
+            name = os.path.basename(tok)
+            rest = toks[i + 1:]
+            args = [a for a in rest if not a.startswith("-")]
+            if name in ("sed", "perl") and any(re.match(r"^-[a-zA-Z]*i", a) or a.startswith("--in-place") for a in rest):
+                deny("監査役はファイルをその場で書き換えられない（Edit と同じ。直さずに報告する）")
+            if name == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls") for a in rest):
+                deny("監査役は find で書き換え・削除・実行をできない")
+            if name == "dd" and any(a.startswith("of=") and not in_attack(a[3:]) for a in rest):
+                deny(f"監査役は dd で {ATTACK} の外に書けない")
+            if name in WRITE_ALL and (not args or not all(in_attack(a, dir_ok=name == "mkdir") for a in args)):
+                deny(f"監査役は {name} で {ATTACK} の外に書けない（{seg.strip()[:120]}）")
+            if name in WRITE_DEST and (len(args) < 2 or any(a in ("-t", "--target-directory") or a.startswith("--target-directory=") for a in rest)
+                                       or not in_attack(args[-1])):
+                deny(f"監査役は {name} で {ATTACK} の外に書けない（{seg.strip()[:120]}）")
 
 
 def check_bash(cmd, role):
@@ -97,6 +151,8 @@ def check_bash(cmd, role):
         deny("定義役はリダイレクトで tests/ の外に書けない")
     if role == "executor" and re.search(r"(>|>>|\btee\b|\bmv\b|\bcp\b|\bln\b)[^|;&]*tests/(acceptance|e2e)/", flat):
         deny("実行役は物差しを変えられない")
+    if role == "auditor":
+        check_auditor_bash(flat)
 
 
 def main():
