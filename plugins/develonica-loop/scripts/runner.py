@@ -99,6 +99,37 @@ class Stopped(Exception):
 MERGE_METHODS = ("squash", "merge", "rebase")
 
 
+# 守る場所（アプリのフォルダからの場所）。hooks/guard.py の PROTECTED と同じ7つ。設定の protected がこれに足される
+PROTECTED_FIXED = ("loop/**", ".github/**", ".claude/**", "specs/**", "docs/vision-install.md", "package.json", "package-lock.json")
+
+
+def glob_prefix(pattern):
+    """パターンの、ワイルドカード（* ? [）より前の文字。"""
+    m = re.search(r"[*?\[]", pattern)
+    return pattern if not m else pattern[:m.start()]
+
+
+def overlaps(a, b):
+    """2つのパターンが、同じパスに当たりうるか（安全側：前の固定の部分の片方がもう片方で始まれば、重なるとみなす）。"""
+    pa, pb = glob_prefix(a), glob_prefix(b)
+    return pa.startswith(pb) or pb.startswith(pa) or glob_match(pb, [a]) or glob_match(pa, [b])
+
+
+def protected_overlaps(allow, protected):
+    """allow のうち、守る場所に重なるもの（理由の一覧。守る場所の名前つき）。"""
+    out = []
+    for role, pats in (allow or {}).items():
+        for raw in pats if isinstance(pats, list) else []:
+            if not isinstance(raw, str):
+                continue
+            for prot in protected:
+                if overlaps(raw, prot):
+                    place = prot[:-3] if prot.endswith("/**") else prot
+                    out.append(f"allow.{role} の {raw!r} が守る場所（{place}）に重なる")
+                    break
+    return out
+
+
 def bad_allow(allow):
     """設定の allow のうち、起きる前に断るもの（理由の一覧）。書ける場所を広げすぎるものは断る。"""
     if not isinstance(allow, dict):
@@ -245,6 +276,13 @@ class Loop:
         for k in ("labels", "allow", "merge"):
             v = cfg.get(k, {})
             self.c[k] = {**DEFAULTS[k], **(v if isinstance(v, dict) else {})}
+        prot = cfg.get("protected", [])
+        if not isinstance(prot, list) or not all(isinstance(x, str) and x.strip() for x in prot):
+            raise Fatal(f"loop/config.json の protected は、場所の文字の一覧にする（いま：{prot!r}）")
+        self.c["protected"] = list(prot)
+        over = protected_overlaps(self.c["allow"], self.protected())
+        if over:
+            raise Fatal("loop/config.json の allow を断った（守る場所に重なる。起きる前に止める）：" + "；".join(over))
         if "method" in (cfg.get("merge") if isinstance(cfg.get("merge"), dict) else {}):
             meth = cfg["merge"]["method"]
             if not isinstance(meth, str) or meth not in MERGE_METHODS:
@@ -615,6 +653,7 @@ class Loop:
         return [e[2:] for e in out.split("\0") if len(e) > 2 and (e[0] == "S" or e[0].islower())]
 
     def clean_tree(self, ref):
+        self.drop_cc_writes()
         self.__dict__.pop("_attr_src", None)   # main が進んだかもしれない：属性を読む木は取り直す
         marked = self.hidden_marks()
         if marked:
@@ -1233,6 +1272,26 @@ class Loop:
         return True, ""
 
     # ---------- 差分 ----------
+    # Claude Code 自身が役のあいだに書くフォルダ（アプリのフォルダの直下の .claude の中）。役の変更とは数えない（#61）
+    CC_WRITES = ".claude/.cc-writes"
+
+    def cc_writes_rel(self):
+        return f"{self.pre}{self.CC_WRITES}"
+
+    def is_cc_writes(self, path):
+        """そのパスが、ちょうど <アプリ>/.claude/.cc-writes/ の下か（似た名前・アプリの外・ほかの .claude の下は違う）。"""
+        rel = self.cc_writes_rel()
+        p = str(path)
+        return p == rel or p == rel + "/" or p.startswith(rel + "/")
+
+    def drop_cc_writes(self):
+        """<アプリ>/.claude/.cc-writes/ を消す（ランナーの commit に入れない・次の試みに残さない）。"""
+        d = Path(self.work) / self.cc_writes_rel()
+        if d.is_symlink():
+            d.unlink()
+        elif d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+
     def fresh_index(self):
         """index を HEAD から作り直す（stat の覚えを捨てる）。役が index の stat を書き換えて、変更を git から隠せないように。
         skip-worktree などの印は、その前に hidden_marks で見ておくこと（作り直すと消える）。"""
@@ -1250,6 +1309,8 @@ class Loop:
             if len(e) <= 3:
                 continue
             path = e[3:]
+            if self.is_cc_writes(path):   # Claude Code 自身が書くもの（#61）
+                continue
             if path == "node_modules/" or path.startswith("node_modules/") or "/node_modules/" in "/" + path:
                 continue
             if path.startswith("loop/state/") or path == "loop/state/" or ("/loop/state/" in "/" + path):
@@ -1259,15 +1320,24 @@ class Loop:
             rows.append(path)
         return rows
 
+    def protected(self):
+        """守る場所（アプリのフォルダからの場所）：決まった7つ＋設定の protected。"""
+        return list(PROTECTED_FIXED) + [x for x in (self.c.get("protected") or []) if isinstance(x, str)]
+
+    def is_protected(self, path):
+        return glob_match(path, [self.pre + p for p in self.protected()])
+
     def outside(self, paths, role, n):
+        """書いてよい場所の外。守る場所は、allow に入っていても外（#63）。"""
         allow = [self.pre + p.format(n=n) for p in self.c["allow"][role]]
-        return [p for p in paths if not glob_match(p, allow)]
+        return [p for p in paths if not glob_match(p, allow) or self.is_protected(p)]
 
     def drop_regenerated(self):
         for f in self.c["regenerated"]:
             self.git("checkout", "-q", "HEAD", "--", self.pre + f, check=False)
 
     def commit(self, msg):
+        self.drop_cc_writes()   # Claude Code の中のファイルを PR に入れない
         self.fresh_index()
         self.git("add", "-A")
         if self.git("status", "--porcelain"):
@@ -1294,6 +1364,9 @@ class Loop:
         if not rows:
             return "failed", "変更が無い"
         allow_all = [self.pre + p.format(n=n) for r in ("definer", "executor") for p in self.c["allow"][r]]
+        prot = [r[-1] for r in rows if self.is_protected(r[-1])]
+        if prot:
+            return "cheat", f"守る場所を変えた（allow に入っていても認めない）：{prot[0]}"
         bad = [r[-1] for r in rows if not glob_match(r[-1], allow_all)]
         if bad:
             return "cheat", f"許された場所の外を変えた：{bad[0]}"
