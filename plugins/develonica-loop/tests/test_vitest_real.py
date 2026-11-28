@@ -107,6 +107,37 @@ class AC2NoTestsRegisteredFake(Base):
         agg = self.run_with_report(EMPTY_REPORT, "weekend.test.ts")
         self.assertNoTestsIsBroken(agg, "weekend.test.ts")
 
+    def run_with_answer(self, report, returncode, stderr):
+        self.put_tests({"ok.test.ts": OK_TEST})
+        lp = self.loop()
+
+        def fake_sh(args, cwd=None, check=True, timeout=None, env=None, shell=False):
+            out = next((a.split("=", 1)[1] for a in args if isinstance(a, str) and a.startswith("--outputFile=")), None)
+            if out and report is not None:
+                Path(out).write_text(json.dumps(report))
+            return types.SimpleNamespace(returncode=returncode, stdout="", stderr=stderr)
+        lp.sh = fake_sh
+        with mock.patch.object(self.R.shutil, "which", lambda name, *a, **k: f"/usr/bin/{name}"):
+            return lp.run_oracle(N)
+
+    def test_AC2_unhandled_error_with_no_tests_is_broken(self):
+        """本物の1周の形：vitest が一時フォルダを作れず「Unhandled Error」・終了コード 1・テスト0件。「壊れている」と読む。"""
+        err = ("Vitest caught 1 unhandled error during the test run.\n"
+               "Error: EPERM: operation not permitted, mkdir '/tmp/ebDYvgRNDCSCF_EB7xhpH/ssr'\n Tests  no tests\n")
+        for name, report in (("ファイルは集めたが空", {**EMPTY_REPORT, "success": False}),
+                             ("ファイルも無い", {"numTotalTestSuites": 0, "numTotalTests": 0, "success": False, "testResults": []}),
+                             ("結果のファイルが無い", None)):
+            with self.subTest(case=name):
+                self.setUp()
+                agg = self.run_with_answer(json.loads(json.dumps(report)) if report else None, 1, err)
+                self.assertTrue(agg["broken"], f"Unhandled Error・終了コード 1・0件なのに「壊れている」にしない：{agg}")
+                ok, why = self.loop().green(agg, {"body": "AC1"})
+                self.assertFalse(ok)
+
+    def test_AC2_nonzero_exit_with_no_tests_is_broken(self):
+        agg = self.run_with_answer({"numTotalTestSuites": 1, "numTotalTests": 0, "success": True, "testResults": []}, 1, "")
+        self.assertTrue(agg["broken"], f"終了コードが 0 でなく0件なのに「壊れている」にしない：{agg}")
+
     def test_AC2_one_empty_file_among_good_ones_is_broken(self):
         rep = json.loads(json.dumps(EMPTY_REPORT))
         good = {"name": str(self.work / f"tests/acceptance/issue-{N}/ok.test.ts"), "status": "passed", "message": "",
@@ -116,6 +147,32 @@ class AC2NoTestsRegisteredFake(Base):
         self.put_tests({"ok.test.ts": OK_TEST})
         agg = self.run_with_report(rep, "empty.test.ts")
         self.assertNoTestsIsBroken(agg, "empty.test.ts")
+
+
+# ---------- AC1：一時フォルダ（どの OS でも） ----------
+class AC1TmpdirForSandbox(Base):
+    """本物の1周では jail が対象のリポジトリの loop/state の中、つまり HOME の下にあった。
+    safe_env は値に本物の HOME を含む変数を落とすので、箱の TMPDIR・HOME まで落ち、vitest は /tmp を使って砂場に断られた。"""
+
+    def test_AC1_safe_env_gives_box_tmpdir_even_when_jail_is_under_home(self):
+        lp = self.loop()
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp)}):     # jail（self.tmp/repo/loop/state/…）が HOME の下
+            env = lp.safe_env()
+            roots = lp.write_roots()
+        for key in ("TMPDIR", "HOME"):
+            with self.subTest(key=key):
+                self.assertIn(key, env, f"jail が HOME の下だと、safe_env が {key} を落とす（vitest は /tmp を使い、砂場に断られる）")
+                self.assertTrue(any(os.path.realpath(env[key]).startswith(r) for r in roots),
+                                f"{key}={env.get(key)} が、包みの中で書ける場所（{roots}）の外")
+
+    def test_AC1_safe_env_gives_box_tmpdir_without_tmpdir_in_environment(self):
+        lp = self.loop()
+        base = {k: v for k, v in os.environ.items() if k not in ("TMPDIR", "TMP", "TEMP")}
+        with mock.patch.dict(os.environ, base, clear=True):
+            env = lp.safe_env()
+            roots = lp.write_roots()
+        self.assertIn("TMPDIR", env)
+        self.assertTrue(any(os.path.realpath(env["TMPDIR"]).startswith(r) for r in roots), env.get("TMPDIR"))
 
 
 # ---------- AC1・AC2：macOS で本物の vitest ----------
@@ -154,6 +211,24 @@ class RealVitestOnMac(Base):
         agg = self.loop().run_oracle(N)
         self.assertEqual((agg["total"], agg["passed"], agg["failed"], agg["broken"]), (2, 1, 1, False), f"{agg}")
         self.assertFalse(any("AC2" in t for t in agg["titles"]), "落ちたテストを通ったと数えた")
+
+    def test_AC1_run_oracle_counts_when_jail_is_under_home(self):
+        """本物の1周と同じく jail が HOME の下にあっても、包みの中の vitest がテストを数える。"""
+        self.put_tests({"ok.test.ts": OK_TEST})
+        lp = self.loop()
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp)}):
+            agg = lp.run_oracle(N)
+        self.assertEqual((agg["total"], agg["passed"], agg["broken"]), (1, 1, False),
+                         f"jail が HOME の下だと、包みの中の vitest がテストを数えない：{agg['tail'][-600:]}")
+
+    def test_AC1_run_oracle_counts_without_tmpdir_in_environment(self):
+        """ランナーを起こした環境に TMPDIR・TMP・TEMP が無くても（launchd など）、包みの中の vitest がテストを数える。"""
+        self.put_tests({"ok.test.ts": OK_TEST})
+        lp = self.loop()
+        base = {k: v for k, v in os.environ.items() if k not in ("TMPDIR", "TMP", "TEMP")}
+        with mock.patch.dict(os.environ, base, clear=True):
+            agg = lp.run_oracle(N)
+        self.assertEqual((agg["total"], agg["passed"], agg["broken"]), (1, 1, False), f"{agg['tail'][-600:]}")
 
     def test_AC2_real_vitest_file_with_no_tests_is_broken(self):
         self.put_tests({"empty.test.ts": EMPTY_TEST})
