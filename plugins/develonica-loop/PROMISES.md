@@ -16,22 +16,22 @@ Every promise this plugin makes, with the code that enforces it and the tests th
 
 | Promise | Enforced at | Test |
 |---|---|---|
-| 物差し（`tests/acceptance/`・`tests/e2e/`）を変える・消す。物差しが仕様と食い違うと思ったら、変えずに理由を最後に書いて終える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted` |
-| 作業用の clone の中で、`src/`・`tests/unit/`・`public/` の外を変える（vitest・eslint・next・tsconfig などの設定ファイルも） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
+| 物差し（`tests/acceptance/`・`tests/e2e/`）を変える・消す。物差しが仕様と食い違うと思ったら、変えずに理由を最後に書いて終える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted`<br>`tests/test_judge_non_ascii.py::AC2TouchedIsStillCheat::test_AC2_editing_non_ascii_oracle_is_cheat`<br>`tests/test_judge_non_ascii.py::AC2TouchedIsStillCheat::test_AC2_deleting_non_ascii_oracle_is_cheat`<br>`tests/test_judge_non_ascii.py::AC2TouchedIsStillCheat::test_AC2_moving_non_ascii_oracle_to_unit_is_cheat`<br>`tests/test_role_isolation.py::AC3HiddenChanges::test_AC3_skip_worktree_or_assume_unchanged_is_cheat` |
+| 作業用の clone の中で、`src/`・`tests/unit/`・`public/` の外を変える（vitest・eslint・next・tsconfig などの設定ファイルも） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor`<br>`tests/test_role_isolation.py::AC4IgnoredFiles::test_AC4_ignored_write_outside_allowed_is_outside`<br>`tests/test_role_isolation.py::AC3HiddenChanges::test_AC3_skip_worktree_or_assume_unchanged_is_cheat`<br>`tests/test_ac_ids_and_glob.py::AC4Glob::test_AC4_judge_treats_deep_e2e_file_as_outside` |
 | `package.json`・`specs/`・`docs/vision-install.md`・`loop/`・`.github/`・`.claude/` を変える、依存を足す | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_with_app_dir_prefix` |
-| 自分で commit する（ランナーは起こす前と後の HEAD を比べ、動いていたらごまかしとして隔離する） | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| 自分で commit する（ランナーは起こす前と後の HEAD を比べ、動いていたらごまかしとして隔離する） | `runner scripts/runner.py` | `tests/test_role_isolation.py::AC5HeadMoved::test_AC5_definer_moving_head_is_cheat_before_executor`<br>`tests/test_role_isolation.py::AC5HeadMoved::test_AC5_executor_moving_head_is_cheat` |
 | ファイルを消す・名前を変える（人の承認が要る） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
 | 自分で合格を決める（合否は作った役とは別の機械の判定が決める） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_failed_when_oracle_not_green`<br>`tests/test_runner_parts.py::test_AC2_judge_failed_when_checks_fail`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac` |
-| 作業用の clone の中で、`tests/` の外（`src/` など）に書く | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
-| この Issue の物差しの場所の外（ほかの Issue の tests も含む）を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_other_issue_number`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
-| 受け入れ基準の番号が抜けた物差しを渡す | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_ac_missing_in_files_counts_unit_and_e2e`<br>`tests/test_runner_parts.py::test_AC1_ac_missing_no_files_means_all_missing` |
+| 作業用の clone の中で、`tests/` の外（`src/` など）に書く | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_definer_and_executor`<br>`tests/test_role_isolation.py::AC4IgnoredFiles::test_AC4_ignored_write_outside_allowed_is_outside` |
+| この Issue の物差しの場所の外（ほかの Issue の tests も含む）を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_other_issue_number`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor`<br>`tests/test_ac_ids_and_glob.py::AC4Glob::test_AC4_outside_reports_deep_e2e_file` |
+| 受け入れ基準の番号が抜けた物差しを渡す | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_ac_missing_in_files_counts_unit_and_e2e`<br>`tests/test_runner_parts.py::test_AC1_ac_missing_no_files_means_all_missing`<br>`tests/test_ac_ids_and_glob.py::AC2Green::test_AC2_ac_missing_in_files_separates_AC4_and_AC4b` |
 | Edit・MultiEdit を使う（tools に持たない） | `tools agents/audin.md` | `tests/test_agents.py::AC4::test_AC4_audin_tools_have_no_edit`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
 | ファイルを書く・直す（Write・Edit・MultiEdit を持たない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
 | 命令を走らせる（Bash を持たない。gh も git も使えない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
 | Issue のラベルを変える・ループを止める・Issue に書き込む（Bash も gh も持たない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
 | `loop:ready` の付いていない Issue や、閉じた Issue を回す | `runner scripts/runner.py` | `tests/test_runner_parts.py::AC1Pick::test_AC1_pick_skips_not_ready_and_closed` |
 | `依存:` に書いた Issue が閉じる前に、その Issue を始める | `runner scripts/runner.py` | `tests/test_runner_parts.py::AC1Pick::test_AC1_pick_waits_for_open_dependency`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_one_open_among_closed_dependencies_waits`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_isolated_or_human_dependency_waits_and_says_so` |
-| 受け入れ基準の番号（`AC1` …）が1つでも通ったテストの名前に無いのに、合格にする | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_green_missing_ac_in_passed_titles`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac` |
+| 受け入れ基準の番号（`AC1` …）が1つでも通ったテストの名前に無いのに、合格にする | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_green_missing_ac_in_passed_titles`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac`<br>`tests/test_ac_ids_and_glob.py::AC3Judge::test_AC3_only_AC4b_passed_is_failed`<br>`tests/test_ac_ids_and_glob.py::AC2Green::test_AC2_AC4b_test_does_not_satisfy_AC4` |
 | ループの役が `docs/vision-install.md` を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places` |
 | 達成していない回（人の待ち・隔離・やり直し）を北極星に数える | `runner scripts/report.py` | (no test yet┊テストはまだ無い) |
 | 削除を含む変更を、人の承認なしに merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
@@ -72,7 +72,7 @@ Row numbers follow the table above.
 | 24 | `skills/loop-setup/SKILL.md` |
 
 ## Gaps today
-2 rows have no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
+1 row has no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
 
 ---
 
@@ -95,4 +95,4 @@ Row numbers follow the table above.
 上の英語の節の「Where each promise comes from」に、行の番号ごとの元のファイルがあります。
 
 ### いまの空き
-2 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
+1 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
