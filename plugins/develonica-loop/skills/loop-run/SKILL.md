@@ -7,13 +7,13 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 
 - 走らせる（眠らないように caffeinate で包む）：
   `caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo . --live`（`--live` を付けないとドライランで、何も変えない）
-- 何件か選んで：`--only 3 5`。順番だけ見る：何も付けない（`--dry-run` も同じ）。自動 merge は `loop/config.json` の `"merge": {"auto": true}` のときだけ
+- 何件か選んで：`--only 3 5`。順番だけ見る：何も付けない（`--dry-run` も同じ。`--live` と一緒には付けられない）。自動 merge は `loop/config.json` の `"merge": {"auto": true}` のときだけ
 - 止める：`touch loop/state/STOP`（Issue ごと・役を起こす前・push と merge の前に札を見て、次の確かめで止まる。途中の Issue は ready に戻し、main は変えない）。再開は STOP を消して同じ命令
 - 落ちても状態は `loop/state/state.json` に残る。同じ命令で続きから回る
 
 ## 終わり方は3つだけ
-- 達成：判定（機械）と必須チェックが緑で、main に ruleset があり、かつ `loop/config.json` の `merge.auto` が `true` のときだけ merge → `loop:done`（初期設定は `false`。そのときは緑の PR を作って `loop:human` で人を待つ）
-- 人に上げる：削除を含む・ごまかしの疑い・ruleset が無い・`merge.auto` が `true` でない → `loop:human` か `loop:isolated`（理由は Issue のコメント）
+- 達成：自動 merge が入っているときだけ、判定（機械）を通った PR の必須チェックを待ち、緑なら merge → `loop:done`。自動 merge が入るのは、main の ruleset が PR 必須・必須チェックあり・承認の数が0で、かつ `loop/config.json` の `merge.auto` が `true` のとき（初期設定は `false`）。切ってあるときは、判定を通った PR を作るところまでで、必須チェックは待たずに `loop:human` で人に渡す。必須チェックが緑になったら、人が merge する
+- 人に上げる：削除を含む・ごまかしの疑い・自動 merge が切ってある → `loop:human` か `loop:isolated`（理由は Issue のコメント）
 - 全体を止める：隔離が続く／認証などの故障／STOP の札。使用量の上限では止まらず、待って続ける
 
 ## 起こす仕組み（夜に毎晩・macOS の launchd）

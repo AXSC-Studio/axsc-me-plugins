@@ -19,4 +19,4 @@ description: Set up a repository so develonica-loop can run its Issues unattende
    - `gh api repos/OWNER/REPO/rules/branches/main` に `pull_request` と `required_status_checks` が出る
    - `python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo . --dry-run` が次の Issue を言う
 
-ランナーが merge するのは、main に ruleset があり、かつ `loop/config.json` の `merge.auto` が `true` のときだけです。初期設定は `false` です。どちらかが欠けていれば、緑の PR を `loop:human` に積むだけです。
+ランナーが merge するのは、main の ruleset が PR 必須・必須チェックあり・承認の数が0で、かつ `loop/config.json` の `merge.auto` が `true` のときだけです。初期設定は `false` です。どちらかが欠けていれば、ランナーは機械の判定を通った PR を作って `loop:human` に積むところまでで、必須チェックは待ちません。必須チェックが緑になったら、人が merge します。
