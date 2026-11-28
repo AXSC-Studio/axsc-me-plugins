@@ -1,8 +1,12 @@
 """develonica-loop のランナー（GitHub 版）。印の付いた Issue を、最後の1件まで回す。
 
-  python3 -I <plugin>/scripts/runner.py --repo <対象リポジトリの手元のフォルダ>
-  python3 -I <plugin>/scripts/runner.py --repo . --only 3 5     指定の Issue だけ
-  python3 -I <plugin>/scripts/runner.py --repo . --dry-run      選ぶ順番だけ見る
+  python3 -I <plugin>/scripts/runner.py --repo .               何も付けない＝ドライラン（取る順番を見せるだけ。何も変えない）
+  python3 -I <plugin>/scripts/runner.py --repo . --live        本当に走らせる
+  python3 -I <plugin>/scripts/runner.py --repo . --live --only 3 5   指定の Issue だけ
+  （--dry-run は何も付けないのと同じ。--live と一緒には付けられない）
+
+安全側の初期設定：ドライランから・自動 merge は切（設定で true と書いたときだけ）・STOP の札（loop/state/STOP）は
+Issue ごと・役を起こすごと・push の前に見る・書ける場所は狭い既定のまま（"**"・"/"・".." を含む allow は起きる前に断る）。
 
 1件の流れ：
   選ぶ（loop:ready・前提が済み）→ 作業用の clone でブランチ
@@ -61,7 +65,7 @@ DEFAULTS = {
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
               "Bash(npm run *)", "Bash(npx tsc *)", "Bash(npx eslint *)", "Bash(ls *)", "Bash(cat *)",
               "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(mkdir *)"],
-    "merge": {"auto": True, "method": "squash"},
+    "merge": {"auto": False, "method": "squash"},   # 自動 merge は、設定で true（真偽値）と書いたときだけ
 }
 
 LIMIT_WORDS = ("hit your session limit", "hit your weekly limit", "hit your usage limit", "usage limit reached",
@@ -76,6 +80,33 @@ AGENT_FOR_ROLE = {"definer": "analy.md", "executor": "akito.md"}
 
 class Fatal(Exception):
     pass
+
+
+class Stopped(Exception):
+    """STOP の札が置かれた。今の Issue をやめ、ラベルを ready に戻して全体を止める。"""
+
+
+def bad_allow(allow):
+    """設定の allow のうち、起きる前に断るもの（理由の一覧）。書ける場所を広げすぎるものは断る。"""
+    if not isinstance(allow, dict):
+        return [f"allow は役ごとの一覧の形にする：{allow!r}"]
+    out = []
+    for role, pats in allow.items():
+        if not isinstance(pats, list) or not pats:
+            out.append(f"allow.{role} は場所の一覧（空でない）にする：{pats!r}")
+            continue
+        for p in pats:
+            if not isinstance(p, str) or not p.strip():
+                out.append(f"allow.{role} に空・文字でない場所がある：{p!r}")
+                continue
+            parts = p.replace("\\", "/").split("/")
+            if p.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", p):
+                out.append(f"allow.{role} の {p!r}：絶対パスは書けない")
+            elif ".." in parts or p.startswith(".."):
+                out.append(f"allow.{role} の {p!r}：.. で外へ出られる")
+            elif set(parts[0]) <= {"*"}:
+                out.append(f"allow.{role} の {p!r}：どこでも書けてしまう（** や * から始めない）")
+    return out
 
 
 def agent_body(role):
@@ -128,8 +159,13 @@ class Loop:
         self.repo = Path(repo).resolve()
         cfg = json.loads((self.repo / "loop/config.json").read_text())
         self.c = {**DEFAULTS, **cfg}
-        for k in ("labels", "allow"):
-            self.c[k] = {**DEFAULTS[k], **cfg.get(k, {})}
+        if "allow" in cfg:
+            bad = bad_allow(cfg["allow"])
+            if bad:
+                raise Fatal("loop/config.json の allow を断った（起きる前に止める）：" + "；".join(bad))
+        for k in ("labels", "allow", "merge"):
+            v = cfg.get(k, {})
+            self.c[k] = {**DEFAULTS[k], **(v if isinstance(v, dict) else {})}
         self.slug = self.c["repo"]
         self.owner = self.slug.split("/")[0]
         self.only = {int(x) for x in only}
@@ -207,6 +243,20 @@ class Loop:
         self.retry(lambda: self.git("fetch", "-q", "--prune", "origin"), "fetch")
         self.clean_tree(f"origin/{self.c['base']}")
         self.deps(force=False)
+        self.read_rules()
+        # 前回の途中で殺されたときの印を戻す（再開役）
+        L = self.c["labels"]
+        for n, i in self.issues().items():
+            if i["state"] == "OPEN" and L["running"] in i["labels"]:
+                self.label(n, add=L["ready"], remove=L["running"])
+                self.log("trace", kind="resume", issue=n, note="loop:running が残っていたので ready に戻した")
+
+    def auto_merge(self):
+        """自動 merge は、設定で true（真偽値）と書いたときだけ。"true" や 1 は数えない。"""
+        return self.c["merge"].get("auto") is True
+
+    def read_rules(self):
+        """main の ruleset を読むだけ（何も変えない）。"""
         rules = self.sh(["gh", "api", f"repos/{self.slug}/rules/branches/{self.c['base']}"], cwd=self.repo, check=False)
         arr = json.loads(rules.stdout) if rules.returncode == 0 and rules.stdout.strip().startswith("[") else []
         kinds = {r.get("type") for r in arr}
@@ -216,13 +266,9 @@ class Loop:
         self.required = sorted(set(c for c in req if c))
         self.protected_main = bool(self.required) and "pull_request" in kinds and all(a == 0 for a in approvals)
         self.log("trace", kind="prepare", ruleset=sorted(k for k in kinds if k), required=self.required, auto_merge=self.protected_main)
-        self.say(f"develonica-loop {VERSION}｜main の ruleset：{sorted(k for k in kinds if k) or 'なし'}・必須チェック {self.required} → AI の merge {'可' if self.protected_main else '不可（人の待ちへ）'}")
-        # 前回の途中で殺されたときの印を戻す（再開役）
-        L = self.c["labels"]
-        for n, i in self.issues().items():
-            if i["state"] == "OPEN" and L["running"] in i["labels"]:
-                self.label(n, add=L["ready"], remove=L["running"])
-                self.log("trace", kind="resume", issue=n, note="loop:running が残っていたので ready に戻した")
+        can = self.protected_main and self.auto_merge()
+        why = "" if can else ("（設定の merge.auto が true でない：PR まで作って人の待ちへ）" if self.protected_main else "（人の待ちへ）")
+        self.say(f"develonica-loop {VERSION}｜main の ruleset：{sorted(k for k in kinds if k) or 'なし'}・必須チェック {self.required} → AI の merge {'可' if can else '不可'}{why}")
 
     def deps(self, force):
         lock = self.app / "package-lock.json"
@@ -519,7 +565,7 @@ class Loop:
 
     def merge(self, pr):
         for k in range(2):
-            m = self.sh(["gh", "pr", "merge", str(pr), "--repo", self.slug, f"--{self.c['merge']['method']}"], cwd=self.repo, check=False)
+            m = self.sh(["gh", "pr", "merge", str(pr), "--repo", self.slug, f"--{self.c['merge'].get('method') or 'squash'}"], cwd=self.repo, check=False)
             if m.returncode == 0:
                 return True, ""
             msg = (m.stdout + m.stderr)[-400:]
@@ -566,6 +612,7 @@ class Loop:
                 definer_sha = self.git("rev-parse", "HEAD")
         if not definer_sha:
             head = self.git("rev-parse", "HEAD")
+            self.check_stop("定義役を起こす前")
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
             self.drop_regenerated()
@@ -592,6 +639,7 @@ class Loop:
         already, _ = self.green(red, issue)
         if not already:
             head = self.git("rev-parse", "HEAD")
+            self.check_stop("実行役を起こす前")
             res = self.ask("executor", n, issue, rec["note"])
             add(res)
             self.drop_regenerated()
@@ -604,14 +652,16 @@ class Loop:
         verdict = self.judge(n, issue, definer_sha, already)
         if verdict[0] != "achieved":
             return verdict, spent
+        self.check_stop("push の前")
         pr = self.push_pr(n, issue, already)
         rec["pr"] = pr
         self.save()
-        if not (self.c["merge"]["auto"] and self.protected_main):
+        if not (self.auto_merge() and self.protected_main):
             return ("gate", f"PR #{pr} を作った。main が ruleset で守られていない（または承認が要る）ので、merge は人が行う"), spent
         ok, why = self.wait_ci(pr)
         if not ok:
             return ("failed", why), spent
+        self.check_stop("merge の前")
         ok, why = self.merge(pr)
         if not ok:
             return ("failed", why), spent
@@ -652,12 +702,51 @@ class Loop:
         self.save()
         self.say(f"#{n} → {status} {why[:120]}")
 
+    def stop_file(self):
+        return (self.state / "STOP").exists()
+
+    def check_stop(self, where):
+        if self.stop_file():
+            raise Stopped(where)
+
+    def dry_run(self):
+        """ドライラン：取る順番を見せるだけ。モデルを起こさず、push せず、ラベル・コメント・PR を変えない。"""
+        self.say(f"develonica-loop {VERSION}｜ドライラン（何も変えない。本当に走らせるときは --live）")
+        if self.stop_file():
+            self.say("止める札（loop/state/STOP）がある。--live でも、札を消すまで何もしない")
+        all_ = self.issues()
+        order, rest = [], dict(all_)
+        n, waiting = self.pick(rest)
+        while n is not None:
+            order.append(n)
+            rest = {k: v for k, v in rest.items() if k != n}
+            n, _ = self.pick(rest)
+        if not order:
+            self.say(f"回せる Issue が無い。待ち：{waiting}")
+            return 0
+        self.say(f"次は #{order[0]}（待ち：{waiting}）")
+        self.say("取る順番：" + " → ".join(f"#{k}" for k in order))
+        L = self.c["labels"]
+        left = sorted(k for k, i in all_.items() if i["state"] == "OPEN" and L["running"] in i["labels"])
+        if left:
+            self.say(f"前回の途中の印（{L['running']}）が残っている：{', '.join('#' + str(k) for k in left)}（--live のときに ready に戻す）")
+        return 0
+
     def run(self):
+        if self.dry:
+            try:
+                return self.dry_run()
+            finally:
+                shutil.rmtree(self.jail, ignore_errors=True)
+        if self.stop_file():
+            self.log("trace", kind="stop", why="止める札（loop/state/STOP）"); self.say("止める札があるので始めない")
+            shutil.rmtree(self.jail, ignore_errors=True)
+            return 0
         self.prepare()
         self.log("trace", kind="start", only=sorted(self.only))
         try:
             while True:
-                if (self.state / "STOP").exists():
+                if self.stop_file():
                     self.log("trace", kind="stop", why="止める札（loop/state/STOP）"); self.say("止める札があるので止める"); break
                 if self.st["consecutive_isolated"] >= self.c["consecutive_isolated_max"]:
                     self.log("trace", kind="stop", why="隔離が続いた"); self.say("隔離が続いた。人に上げる"); break
@@ -665,11 +754,21 @@ class Loop:
                 n, waiting = self.pick(all_)
                 if n is None:
                     self.log("trace", kind="done", waiting=waiting); self.say(f"回せる Issue が無い。待ち：{waiting}"); break
-                if self.dry:
-                    self.say(f"次は #{n}（待ち：{waiting}）"); break
+                if self.stop_file():   # 一覧を読んでいる間に置かれた札：この Issue を始めない
+                    self.log("trace", kind="stop", why="止める札（loop/state/STOP）", before_issue=n); self.say(f"止める札があるので #{n} を始めない"); break
                 self.cur = n
                 try:
                     verdict, spent = self.one(n, all_[n])
+                except Stopped as e:
+                    self.label(n, add=self.c["labels"]["ready"], remove=self.c["labels"]["running"])
+                    rec = self.st["issues"].get(str(n))
+                    if rec:
+                        rec["tries"] = max(0, rec["tries"] - 1)
+                        rec["status"] = "ready"
+                    self.save()
+                    self.log("trace", kind="stop", why=f"止める札（loop/state/STOP）：{e}", issue=n)
+                    self.say(f"止める札があるので、#{n} を{e}でやめて止める（ラベルは ready に戻した。main は変えていない）")
+                    break
                 except Fatal as e:
                     self.label(n, add=self.c["labels"]["ready"], remove=self.c["labels"]["running"])
                     self.st["issues"][str(n)]["tries"] -= 1
@@ -684,12 +783,19 @@ class Loop:
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="develonica-loop のランナー。何も付けないとドライラン（何も変えない）。")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--only", nargs="*", default=[])
-    ap.add_argument("--dry-run", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="本当に走らせる（モデルを起こし、push・PR・ラベルを変える）")
+    mode.add_argument("--dry-run", action="store_true", help="何も付けないのと同じ（取る順番を見せるだけ）")
     a = ap.parse_args()
-    return Loop(a.repo, a.only, a.dry_run).run()
+    try:
+        loop = Loop(a.repo, a.only, dry=not a.live)
+    except Fatal as e:
+        print(f"[loop] 起きる前に止めた：{e}", file=sys.stderr, flush=True)
+        return 2
+    return loop.run()
 
 
 if __name__ == "__main__":
