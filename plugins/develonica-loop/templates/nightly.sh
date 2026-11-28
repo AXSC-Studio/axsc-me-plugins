@@ -19,4 +19,4 @@ fi
 cd "$REPO"
 mkdir -p loop/state
 [ -f loop/state/STOP ] && { echo "STOP の札があるので回さない"; exit 0; }
-exec caffeinate -i python3 -I "$ROOT/scripts/runner.py" --repo . >>"loop/state/nightly-$(date +%Y%m%d).log" 2>&1
+exec caffeinate -i python3 -I "$ROOT/scripts/runner.py" --repo . --live >>"loop/state/nightly-$(date +%Y%m%d).log" 2>&1
