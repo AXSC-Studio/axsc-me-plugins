@@ -38,7 +38,7 @@ REAL_POPEN = subprocess.Popen
 REAL_RUN = subprocess.run
 SANDBOX_TOOLS = {"sandbox-exec", "bwrap"}
 CRED_PATHS = [".config/gh", "Library/Keychains", ".ssh", ".git-credentials", ".netrc", ".aws", ".docker", ".npmrc",
-              ".config/git", ".claude/.credentials.json"]
+              ".config/git", ".claude/.credentials.json", ".claude.json"]   # ホームの直下の Claude Code の設定も（claude 自身は砂場の外）
 
 
 def load_runner():
