@@ -202,7 +202,7 @@ class AC1bSandboxSettings(AskEnv):
                 self.assertFalse(net.get("allowedDomains"), f"つながってよい相手がある：{net.get('allowedDomains')}")
                 self.assertFalse(net.get("allowUnixSockets"), f"unix のソケットを許している：{net.get('allowUnixSockets')}")
                 self.assertIsNot(net.get("allowAllUnixSockets"), True, "unix のソケットを全部許している")
-                self.assertIsNot(net.get("allowLocalBinding"), True, "手元のポートを開けるのを許している")
+                # allowLocalBinding は許す（Playwright が localhost に開発サーバーを立てる。外へのつながりではない）
                 self.assertFalse(net.get("httpProxyPort") or net.get("socksProxyPort"), "外への出口（proxy）を渡している")
                 self.assertIsNot(sb.get("allowUnsandboxedCommands"), True)
                 self.assertFalse(sb.get("excludedCommands"), f"砂場の外で走るコマンドがある：{sb.get('excludedCommands')}")
