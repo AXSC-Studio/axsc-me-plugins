@@ -6,9 +6,9 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 # ランナーを回す
 
 - 走らせる（眠らないように caffeinate で包む）：
-  `caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo .`
-- 何件か選んで：`--only 3 5`。順番だけ見る：`--dry-run`
-- 止める：`touch loop/state/STOP`（今の1件が終わったところで止まる）。再開は STOP を消して同じ命令
+  `caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo . --live`（`--live` を付けないとドライランで、何も変えない）
+- 何件か選んで：`--only 3 5`。順番だけ見る：何も付けない（`--dry-run` も同じ）。自動 merge は `loop/config.json` の `"merge": {"auto": true}` のときだけ
+- 止める：`touch loop/state/STOP`（Issue ごと・役を起こす前・push と merge の前に札を見て、次の確かめで止まる。途中の Issue は ready に戻し、main は変えない）。再開は STOP を消して同じ命令
 - 落ちても状態は `loop/state/state.json` に残る。同じ命令で続きから回る
 
 ## 終わり方は3つだけ
