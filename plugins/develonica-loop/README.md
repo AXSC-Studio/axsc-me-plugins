@@ -59,7 +59,7 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
 
 These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
-- Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. List it with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/*` and take the newest version.
+- Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
 - In a clone of this repository: `plugins/develonica-loop` inside the clone.
 
 Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/develonica-loop/tests/guard_selftest.py`
@@ -150,7 +150,7 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 - `report.py` の行：結果をまとめる
 
 このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
-- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/*` で一覧を出し、いちばん新しい版を使う。
+- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
 - このリポジトリを clone したとき：clone の中の `plugins/develonica-loop`。
 
 柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/develonica-loop/tests/guard_selftest.py`
