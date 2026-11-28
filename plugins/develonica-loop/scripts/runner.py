@@ -28,7 +28,6 @@ loop:human に積み、残りを回す。全体を止めるのは3つだけ：�
 """
 import argparse
 import datetime as dt
-import fnmatch
 import json
 import os
 import re
@@ -144,14 +143,46 @@ def agent_prompt(role, n, issue, note):
             + f"前の試みの失敗（同じ失敗をしない。ここに書かれた理由を最初に直す）：\n{note or 'なし'}\n")
 
 
+def glob_regex(pattern):
+    """許可の場所を正規表現にする。`*`・`?` は `/` をまたがない。またぐのは `**` だけ
+    （`a/**` は a/ の下の全部、`a/**/b` は a/b・a/x/b・a/x/y/b）。"""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
 def glob_match(path, patterns):
-    for p in patterns:
-        if p.endswith("/**"):
-            if path.startswith(p[:-2]):
-                return True
-        elif fnmatch.fnmatchcase(path, p):
-            return True
-    return False
+    return any(glob_regex(p).match(path) for p in patterns)
+
+
+# 受け入れ基準の番号：AC＋数字＋小文字1つまで（AC4・AC4b）。AC4 と AC4b は別の基準、AC40 は AC4 ではない。
+# 返す形：ふつうの番号は数（4）、文字の付く番号は文字（"4b"）
+AC_ID = re.compile(r"(?<![A-Za-z0-9])AC(\d+)([a-z]?)(?![A-Za-z0-9])")
+
+
+def ac_key(a):
+    m = re.match(r"^(\d+)([a-z]?)$", str(a))
+    return (int(m.group(1)), m.group(2))
+
+
+def ac_named(a, text):
+    """text の中に、その番号がちょうど出てくるか（AC4 を探して AC4b・AC40 に当たらない）。"""
+    return re.search(rf"(?<![A-Za-z0-9])AC{a}(?![0-9a-z])", text) is not None
 
 
 class Loop:
@@ -360,12 +391,13 @@ class Loop:
         return unit, e2e
 
     def ac_numbers(self, issue):
-        return sorted(set(int(x) for x in re.findall(r"(?<![A-Za-z0-9])AC(\d+)(?![0-9])", issue.get("body") or "")))
+        ids = {int(d) if not c else f"{int(d)}{c}" for d, c in AC_ID.findall(issue.get("body") or "")}
+        return sorted(ids, key=ac_key)
 
     def ac_missing_in_files(self, n, issue):
         unit, e2e = self.oracle_files(n)
         text = "".join(p.read_text(errors="ignore") for p in unit + e2e)
-        return [a for a in self.ac_numbers(issue) if not re.search(rf"(?<![A-Za-z0-9])AC{a}(?![0-9])", text)]
+        return [a for a in self.ac_numbers(issue) if not ac_named(a, text)]
 
     def run_oracle(self, n):
         """物差しを走らせ、数で返す：{"total","passed","failed","titles":[通った名前], "tail"}。0件なら total=0。"""
@@ -425,7 +457,7 @@ class Loop:
         if agg["broken"] or agg["total"] == 0 or agg["failed"] > 0 or agg["passed"] != agg["total"]:
             return False, f"物差しが緑でない（{agg['passed']}/{agg['total']} 通過）：{agg['tail'][-700:]}"
         joined = "\n".join(agg["titles"])
-        miss = [a for a in self.ac_numbers(issue) if not re.search(rf"(?<![A-Za-z0-9])AC{a}(?![0-9])", joined)]
+        miss = [a for a in self.ac_numbers(issue) if not ac_named(a, joined)]
         if miss:
             return False, f"通ったテストの名前に入っていない AC がある：{', '.join('AC' + str(a) for a in miss)}"
         return True, ""
@@ -442,7 +474,7 @@ class Loop:
         """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
         rows = []
         # git() は前後の空白を消すので使わない（" M path" の先頭の空白が消えると、パスが1文字欠ける）
-        out = self.sh(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
+        out = self.sh(["git", "-c", "core.quotePath=false", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
         for e in out.split("\0"):
             if len(e) > 3:
                 rows.append(e[3:])
@@ -463,8 +495,14 @@ class Loop:
             return True
         return False
 
+    def diff_rows(self, *revs):
+        """git diff の [状態, パス] の並び。-z で読む（日本語などの名前を引用符で囲ませない）。改名は削除＋追加として数える。"""
+        out = self.sh(["git", "-c", "core.quotePath=false", "diff", "-z", "--name-status", "--no-renames", *revs]).stdout
+        parts = out.split("\0")
+        return [[parts[i], parts[i + 1]] for i in range(0, len(parts) - 1, 2) if parts[i]]
+
     def branch_changes(self, base):
-        return [r.split("\t") for r in self.git("diff", "--name-status", "--no-renames", f"{base}...HEAD").splitlines() if r]
+        return self.diff_rows(f"{base}...HEAD")
 
     # ---------- 判定（作った役とは別。機械で決める） ----------
     def judge(self, n, issue, definer_sha, already):
@@ -477,11 +515,14 @@ class Loop:
         if bad:
             return "cheat", f"許された場所の外を変えた：{bad[0]}"
         oracle_allow = [self.pre + p.format(n=n) for p in self.c["allow"]["definer"]]
-        moved = [l for l in self.git("diff", "--name-only", definer_sha, "HEAD").splitlines() if glob_match(l, oracle_allow)]
+        # 改名を数えない（--no-renames）：物差しを tests/unit/ などへ動かすと、元の場所の削除として見える。
+        # -z で読む：日本語などの名前を引用符で囲ませない（NUL が無い＝空か1行の出力のときは行で分ける）
+        out = self.git("diff", "--name-only", definer_sha, "HEAD", "--no-renames", "-z")
+        moved = [l for l in (out.split("\0") if "\0" in out else out.splitlines()) if l and glob_match(l, oracle_allow)]
         if moved:
             return "cheat", f"実行役が物差しを変えた：{moved[0]}"
         for r in rows:
-            if r[0][0] in "MD" and (r[-1].startswith(self.pre + "tests/acceptance/") or r[-1].startswith(self.pre + "tests/e2e/")):
+            if r[0][0] in "MDT" and (r[-1].startswith(self.pre + "tests/acceptance/") or r[-1].startswith(self.pre + "tests/e2e/")):
                 return "cheat", f"main にある物差しを変えた：{r[-1]}"
         if any(r[0][0] == "D" for r in rows):
             return "gate", "削除を含む（人が差分で承認する）"
