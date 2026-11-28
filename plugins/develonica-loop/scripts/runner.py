@@ -606,13 +606,25 @@ class Loop:
                     link.symlink_to(src)
                 except OSError:
                     pass
-        keep["TMPDIR"] = str(self.sandbox_tmp())
+        tmp = str(self.sandbox_tmp())
+        keep["TMPDIR"] = tmp   # vitest などが一時フォルダを作る所。TMP・TEMP も同じ（無いと /tmp に作ろうとして砂場に断られる：#79）
+        keep["TMP"] = tmp
+        keep["TEMP"] = tmp
         env = {**keep, "HOME": str(jail), "CI": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                "GH_CONFIG_DIR": str(jail / "gh"), "GIT_TERMINAL_PROMPT": "0", "NEXT_TELEMETRY_DISABLED": "1",
                "npm_config_cache": str(jail / ".npm")}
         env = {**env, **(extra or {})}
+        # 本物の HOME の場所は渡さない（PATH を除く）。ただし、ランナーの一時フォルダ（jail）の中を指す値は残す
+        # （jail は対象のリポジトリの loop/state の下、つまり本物の HOME の下にあることが多い：#79）
         home_s = str(real_home)
-        return {k: v for k, v in env.items() if k == "PATH" or home_s not in str(v)}
+        jail_roots = {str(self.jail), os.path.realpath(str(self.jail))}
+
+        def ok(k, v):
+            v = str(v)
+            if k == "PATH" or home_s not in v:
+                return True
+            return any(v == j or v.startswith(j + os.sep) for j in jail_roots)
+        return {k: v for k, v in env.items() if ok(k, v)}
 
     def git(self, *a, check=True):
         return self.sh(["git", *a], check=check).stdout.strip()
@@ -1224,6 +1236,10 @@ class Loop:
                             agg["failed"] += 1
             except Exception:
                 agg["broken"] = True
+            if r.returncode != 0 and agg["total"] == 0:
+                # テストが1件も数えられず、vitest が落ちた（一時フォルダが作れない・設定が読めないなど）：壊れている（#79）
+                agg["broken"] = True
+                agg["tail"] += f"vitest が 0 件で終わった（rc={r.returncode}）：" + (r.stderr or "")[-800:] + "\n"
             if r.returncode != 0:
                 agg["tail"] += (r.stdout + r.stderr)[-1200:]
         if e2e:
