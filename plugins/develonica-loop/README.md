@@ -52,11 +52,13 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
-# run (keeps the Mac awake while running)
-caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
+# run for real (keeps the Mac awake while running)
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
 # report
 python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
+
+Without `--live`, the runner does a dry run: it shows which Issue it would take next, and changes nothing (`--dry-run` is the same).
 
 These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
 - Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
@@ -137,8 +139,8 @@ pick (loop:ready, dependencies closed)
 PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
-# run (keeps the Mac awake while running)
-caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
+# run for real (keeps the Mac awake while running)
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
 # report
 python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
@@ -146,8 +148,10 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 コードの枠の中の英語のコメントは、上から順に次の意味です。
 - `PLUGIN_ROOT=` の行：プラグインのフォルダ。一度だけ入れる（入れ方は下）
 - `cp` の行：リポジトリごとに1回（くわしくは `skills/loop-setup`）
-- `runner.py` の行：走らせる（走っているあいだ、Mac を眠らせない）
+- `runner.py` の行：本当に走らせる（走っているあいだ、Mac を眠らせない）
 - `report.py` の行：結果をまとめる
+
+`--live` を付けないと、ランナーはドライランになります。次に取る Issue を見せるだけで、何も変えません（`--dry-run` も同じ）。
 
 このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
 - `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
