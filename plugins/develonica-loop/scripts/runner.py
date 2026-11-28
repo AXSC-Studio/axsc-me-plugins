@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -271,23 +272,130 @@ class Loop:
         e.update({"GIT_CONFIG_COUNT": str(k + 1), f"GIT_CONFIG_KEY_{k}": "core.hooksPath", f"GIT_CONFIG_VALUE_{k}": str(self.no_hooks_dir())})
         return e
 
+    SESSION_HEADS = ("claude", "sandbox-exec", "bwrap")   # 役とリポジトリのコード：新しいセッションで起こし、終わったら丸ごと止める
+
     def sh(self, args, cwd=None, check=True, timeout=None, env=None, shell=False):
         if not shell and args and args[0] == "git":
             env = self.git_env(env)
-        r = subprocess.run(args, cwd=cwd or self.work, text=True, capture_output=True, timeout=timeout,
-                           env=env, shell=shell)
+        session = not shell and bool(args) and os.path.basename(str(args[0])) in self.SESSION_HEADS
+        extra = {}
+        pidfile = None
+        if session:
+            pidfile = Path(self.jail) / f"session-{os.getpid()}-{time.time_ns()}.pid"
+
+            def mark(pf=str(pidfile)):   # 子のプロセスの中（exec の前）：自分の番号＝新しいプロセスのまとまりの番号を残す
+                with open(pf, "w") as f:
+                    f.write(str(os.getpid()))
+            extra = {"start_new_session": True, "preexec_fn": mark}
+        if not session:
+            r = subprocess.run(args, cwd=cwd or self.work, text=True, capture_output=True, timeout=timeout, env=env, shell=shell)
+        else:
+            # 出力はパイプではなくファイルで受ける（裏のプロセスがパイプを持ったままでも、本人が終われば戻る）
+            outf = Path(self.jail) / f"{pidfile.name}.out"
+            errf = Path(self.jail) / f"{pidfile.name}.err"
+            try:
+                with open(outf, "w") as fo, open(errf, "w") as fe:
+                    r = subprocess.run(args, cwd=cwd or self.work, text=True, stdout=fo, stderr=fe, timeout=timeout,
+                                       env=env, shell=shell, **extra)
+            finally:
+                self.stop_session(pidfile)
+            if not isinstance(getattr(r, "stdout", None), str):   # 本物の起こし方：ファイルから読む（偽物は文字で返す）
+                r = subprocess.CompletedProcess(args, r.returncode, outf.read_text(errors="replace"), errf.read_text(errors="replace"))
+            for f in (outf, errf):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
         if check and r.returncode != 0:
             raise RuntimeError(f"命令が失敗: {args}\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
         return r
 
+    def stop_session(self, pidfile):
+        """役・リポジトリのコードが終わったあと、残したプロセスを止める。まとまりごと止め、まとまりから逃げて
+        作業のフォルダの中で動き続けるものは止められなかったものとして覚える（one がそれを見て隔離する）。"""
+        try:
+            pid = int(Path(pidfile).read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+        finally:
+            try:
+                Path(pidfile).unlink()
+            except OSError:
+                pass
+        if pid:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        left = self.processes_in_work()
+        if left:
+            for q in left:
+                try:
+                    os.kill(q, signal.SIGKILL)   # 作業のフォルダの中で動き続けるもの。止めても、隔離はする
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+            self.__dict__.setdefault("_leftover", []).extend(left)
+
+    def processes_in_work(self):
+        """作業のフォルダの中を今いる場所（cwd）にしている、この人のプロセス（ランナー自身を除く）。調べられなければ空。"""
+        root = os.path.realpath(str(self.work))
+        mine = {os.getpid(), os.getppid()}
+        found = []
+        try:
+            if os.path.isdir("/proc/self"):
+                for d in os.listdir("/proc"):
+                    if not d.isdigit() or int(d) in mine:
+                        continue
+                    try:
+                        cwd = os.path.realpath(os.readlink(f"/proc/{d}/cwd"))
+                    except OSError:
+                        continue
+                    if cwd == root or cwd.startswith(root + os.sep):
+                        found.append(int(d))
+            else:
+                r = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], text=True,
+                                   capture_output=True, timeout=20)
+                pid = None
+                for line in (r.stdout or "").splitlines():
+                    if line.startswith("p"):
+                        pid = int(line[1:]) if line[1:].isdigit() else None
+                    elif line.startswith("n") and pid and pid not in mine:
+                        cwd = os.path.realpath(line[1:])
+                        if cwd == root or cwd.startswith(root + os.sep):
+                            found.append(pid)
+        except Exception:   # 調べる道具が使えない（テストの囲いの中など）：見つからなかったことにする（ログに残す）
+            self.__dict__.setdefault("_leftover_unknown", True)
+        return sorted(set(found))
+
+    def take_leftover(self):
+        left = self.__dict__.pop("_leftover", [])
+        return left
+
     def safe_env(self, extra=None):
         """テスト・判定用の環境：HOME を空のフォルダにし、git・gh の認証と設定を読めなくする。"""
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "SHELL", "USER")}
-        pw = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(Path.home() / "Library/Caches/ms-playwright")
-        env = {**keep, "HOME": str(self.jail), "CI": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
-               "GH_CONFIG_DIR": str(self.jail / "gh"), "GIT_TERMINAL_PROMPT": "0", "NEXT_TELEMETRY_DISABLED": "1",
-               "PLAYWRIGHT_BROWSERS_PATH": pw, "npm_config_cache": str(Path.home() / ".npm")}
-        return {**env, **(extra or {})}
+        # 本物の HOME の場所は渡さない（PATH を除く）。Playwright のブラウザーは、一時の HOME の中の同じ場所から
+        # 本物の置き場へのリンクで見せる（読むだけ。砂場は書かせない）。npm のキャッシュは一時の HOME の中
+        jail = Path(self.jail)
+        real_home = Path(os.path.expanduser("~"))
+        pw_real = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+        for rel, default in (("Library/Caches/ms-playwright", real_home / "Library/Caches/ms-playwright"),
+                             (".cache/ms-playwright", real_home / ".cache/ms-playwright")):
+            src = Path(pw_real) if pw_real else default
+            link = jail / rel
+            if src.is_dir() and not link.exists():
+                link.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    link.symlink_to(src)
+                except OSError:
+                    pass
+        keep["TMPDIR"] = str(self.sandbox_tmp())
+        env = {**keep, "HOME": str(jail), "CI": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GH_CONFIG_DIR": str(jail / "gh"), "GIT_TERMINAL_PROMPT": "0", "NEXT_TELEMETRY_DISABLED": "1",
+               "npm_config_cache": str(jail / ".npm")}
+        env = {**env, **(extra or {})}
+        home_s = str(real_home)
+        return {k: v for k, v in env.items() if k == "PATH" or home_s not in str(v)}
 
     def git(self, *a, check=True):
         return self.sh(["git", *a], check=check).stdout.strip()
@@ -386,7 +494,11 @@ class Loop:
             for cmd in cmds:
                 if not force:
                     self.say(f"準備：{cmd}")
-                self.sh(cmd, shell=True, timeout=1800, cwd=self.app)
+                if force:   # 判定の中の入れ直し：リポジトリのコードが走るので、砂場の中で（npm の取得のため 443・80 だけ外へ）
+                    self.sh(self.sandbox_argv(["/bin/sh", "-c", cmd], net="install"), timeout=1800, cwd=self.app,
+                            env=self.safe_env())
+                else:
+                    self.sh(cmd, shell=True, timeout=1800, cwd=self.app)
             self.st["lock_hash"] = h
             self.save()
 
@@ -539,6 +651,111 @@ class Loop:
                                                 "allowLocalBinding": True}}}   # localhost の開発サーバー（Playwright）だけは立てられる
     SANDBOX_TOOL = {"darwin": "sandbox-exec", "linux": "bwrap"}   # Claude Code の砂場が使う OS の道具
 
+    # 資格情報の置き場（HOME からの相対）。役の砂場でもランナーの包みでも読ませない
+    # 人間ゲート：Claude Code 自身のログインのファイル（ホームの直下の2つ）もここに足す必要がある（#46 受け入れ基準1）。
+    # AI がその名前を書くことを使う人の柵が止めるので、使う人がエディタで足す
+    CRED_PATHS = (".config/gh", "Library/Keychains", ".ssh", ".git-credentials", ".netrc", ".aws", ".docker", ".npmrc",
+                  ".config/git")
+
+    # 資格情報の形（どのフォルダの下でも）。macOS の包みは、これに当たるパスを読ませない
+    CRED_REGEX = (r"/\.config/gh(/|$)", r"/Library/Keychains(/|$)", r"/\.ssh(/|$)", r"/\.git-credentials$", r"/\.netrc$",
+                  r"/\.aws(/|$)", r"/\.docker(/|$)", r"/\.npmrc$", r"/\.config/git(/|$)")
+
+    def cred_paths(self):
+        """資格情報の場所の、ふつうの形と本当の形（シンボリックリンクを解いた・/private 付き）。重なりは除く。"""
+        home = os.path.expanduser("~")
+        out = []
+        for rel in self.CRED_PATHS:
+            for p in (os.path.join(home, rel), os.path.realpath(os.path.join(home, rel))):
+                if p not in out:
+                    out.append(p)
+        return out
+
+    def sandbox_tmp(self):
+        """包みの中の $TMPDIR：ランナーの一時フォルダの中に作る（本物の $TMPDIR の、ほかの人のフォルダは読み書きさせない）。"""
+        d = Path(self.jail) / "tmp"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def write_roots(self):
+        """ランナーの包みの中で書いてよい所：作業のフォルダ・ランナーの一時フォルダ（包みの中の $TMPDIR もここ）。本当の形で。"""
+        self.sandbox_tmp()
+        roots = [os.path.realpath(str(self.work)), os.path.realpath(str(self.jail))]
+        if str(self.app) != str(self.work):
+            roots.append(os.path.realpath(str(self.app)))
+        return list(dict.fromkeys(roots))
+
+    def sandbox_tool(self):
+        """砂場の道具。macOS の sandbox-exec があればそれ、無ければ Linux の bwrap。どちらも無ければ Fatal。"""
+        for name in ("sandbox-exec", "bwrap"):
+            path = shutil.which(name)
+            if path:
+                return name, path
+        raise Fatal("砂場の道具（sandbox-exec か bwrap）がこの機械に無いので、リポジトリのコードを走らせない（砂場なしでは走らせない）")
+
+    @staticmethod
+    def _sb_str(s):
+        return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    def sandbox_argv(self, argv, net="localhost"):
+        """argv を OS の砂場で包んだ命令。書けるのは write_roots だけ（作業のフォルダの .git は書けない）、
+        資格情報の場所は読めない、つながりは localhost だけ（net="install" のときは 443・80 も）。元の argv は最後に置く。"""
+        name, path = self.sandbox_tool()
+        git_dir = [os.path.realpath(os.path.join(str(self.work), ".git")), os.path.join(str(self.work), ".git")]
+        argv = [str(a) for a in argv]
+        if name == "sandbox-exec":
+            q = self._sb_str
+            # 資格情報の形の場所は、どこにあっても読ませない（ほかの人の HOME の写しや、一時フォルダに置かれたものも）
+            cred_rx = " ".join(f'(regex #"{rx}")' for rx in self.CRED_REGEX)
+            rules = ["(version 1)", "(allow default)", "(deny file-write*)",
+                     f"(deny file-read* {cred_rx})",
+                     "(allow file-write* " + " ".join(f"(subpath {q(r)})" for r in self.write_roots())
+                     + ' (literal "/dev/null") (literal "/dev/zero") (regex #"^/dev/(tty|fd/|dtracehelper)"))',
+                     "(deny file-write* " + " ".join(f"(subpath {q(g)})" for g in dict.fromkeys(git_dir)) + ")",
+                     "(deny file-read* " + " ".join(f"(subpath {q(c)})" for c in self.cred_paths()) + ")",
+                     "(deny network-outbound)", '(allow network-outbound (remote ip "localhost:*"))']
+            if net == "install":
+                rules += ['(allow network-outbound (remote ip "*:443") (remote ip "*:80"))',
+                          '(allow network-outbound (literal "/private/var/run/mDNSResponder"))']
+            return [path, "-p", "".join(rules), *argv]
+        # Linux：bwrap。/ は読むだけ、書ける所だけ書けるように重ねる。資格情報は空のものを重ねて隠す
+        a = [path, "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+        for t in dict.fromkeys([os.path.realpath(tempfile.gettempdir()), "/tmp"]):
+            a += ["--tmpfs", t]   # 本物の $TMPDIR（ほかの人の一時フォルダ）を見せない
+        for r in self.write_roots():
+            a += ["--bind", r, r]
+        for g in git_dir:
+            if os.path.isdir(g):
+                a += ["--ro-bind", g, g]
+                break
+        for c in self.cred_paths():
+            if os.path.isdir(c):
+                a += ["--tmpfs", c]
+            elif os.path.exists(c):
+                a += ["--ro-bind", "/dev/null", c]
+        if net != "install":
+            a += ["--unshare-net"]   # つながりは自分の localhost だけ
+        return [*a, "--", *argv]
+
+    def run_sandboxed(self, argv, cwd=None, env=None, timeout=None):
+        """sandbox_argv で包んで走らせる（文字で返す）。砂場の道具が無ければ Fatal。"""
+        return self.sh(self.sandbox_argv(argv), cwd=cwd, check=False, timeout=timeout, env=env)
+
+    def role_sandbox_settings(self):
+        """役の砂場の設定：SANDBOX_SETTINGS に、資格情報の場所の denyRead と、作業のフォルダの .git の denyWrite を足す。
+        パスは ~/ の形と、// で始まる絶対の形（シンボリックリンクを解いた本当の形も）で書く（砂場は本当の形で照らす）。"""
+        st = json.loads(json.dumps(self.SANDBOX_SETTINGS))
+        home = os.path.expanduser("~")
+        deny_read = []
+        for rel in self.CRED_PATHS:
+            for v in (f"~/{rel}", "/" + os.path.join(home, rel), "/" + os.path.realpath(os.path.join(home, rel))):
+                if v not in deny_read:
+                    deny_read.append(v)
+        g = os.path.join(str(self.work), ".git")
+        deny_write = list(dict.fromkeys(["/" + os.path.realpath(g), "/" + g]))
+        st["sandbox"]["filesystem"] = {"denyRead": deny_read, "denyWrite": deny_write}
+        return st
+
     def need_sandbox(self, role):
         """この機械で OS の砂場が使えなければ、役を起こさずに全体を止める（理由を言う）。"""
         plat = "darwin" if sys.platform == "darwin" else ("linux" if sys.platform.startswith("linux") else sys.platform)
@@ -660,7 +877,7 @@ class Loop:
         self.need_sandbox(role)
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
-               "--settings", json.dumps(self.SANDBOX_SETTINGS),
+               "--settings", json.dumps(self.role_sandbox_settings()),
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
         allow = [p.format(n=n) for p in self.c["allow"][role]]
         # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
@@ -724,7 +941,7 @@ class Loop:
         if unit:
             out = self.jail / f"vitest-{n}.json"
             out.unlink(missing_ok=True)
-            r = self.sh(["npx", "vitest", "run", f"tests/acceptance/issue-{n}/", "--reporter=json", f"--outputFile={out}"],
+            r = self.sh(self.sandbox_argv(["npx", "vitest", "run", f"tests/acceptance/issue-{n}/", "--reporter=json", f"--outputFile={out}"]),
                         check=False, timeout=900, cwd=self.app, env=self.safe_env())
             try:
                 d = json.loads(out.read_text())
@@ -745,7 +962,7 @@ class Loop:
         if e2e:
             out = self.jail / f"pw-{n}.json"
             out.unlink(missing_ok=True)
-            r = self.sh(["npx", "playwright", "test", f"tests/e2e/issue-{n}-", "--reporter=json"], check=False, timeout=1500,
+            r = self.sh(self.sandbox_argv(["npx", "playwright", "test", f"tests/e2e/issue-{n}-", "--reporter=json"]), check=False, timeout=1500,
                         cwd=self.app, env=self.safe_env({"PLAYWRIGHT_JSON_OUTPUT_NAME": str(out)}))
             try:
                 d = json.loads(out.read_text())
@@ -782,7 +999,7 @@ class Loop:
 
     def run_checks(self):
         for cmd in self.c["check"]:
-            r = self.sh(cmd, shell=True, check=False, timeout=1500, cwd=self.app, env=self.safe_env())
+            r = self.sh(self.sandbox_argv(["/bin/sh", "-c", cmd]), check=False, timeout=1500, cwd=self.app, env=self.safe_env())
             if r.returncode != 0:
                 return False, f"{cmd} が通らない：{(r.stdout + r.stderr)[-900:]}"
         return True, ""
@@ -989,6 +1206,9 @@ class Loop:
             self.check_stop("定義役を起こす前")
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
+            left = self.take_leftover()
+            if left:
+                return ("cheat", f"定義役が残したプロセスが、止めたあとも作業のフォルダの中で動いていた（{len(left)} 個）。物差しは走らせない"), spent
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "定義役が自分で commit した（commit はランナーが行う。中身を数えられないので認めない）"), spent
@@ -1019,6 +1239,9 @@ class Loop:
             self.check_stop("実行役を起こす前")
             res = self.ask("executor", n, issue, rec["note"])
             add(res)
+            left = self.take_leftover()
+            if left:
+                return ("cheat", f"実行役が残したプロセスが、止めたあとも作業のフォルダの中で動いていた（{len(left)} 個）。物差しは走らせない"), spent
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "実行役が自分で commit した（commit はランナーが行う）"), spent
