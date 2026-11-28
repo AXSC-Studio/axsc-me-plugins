@@ -67,7 +67,9 @@ DEFAULTS = {
     },
     "regenerated": ["AGENTS.md", "next-env.d.ts"],
     # 無視されるファイルのうち、道具が作るだけで数えないもの（テストの結果・作ったもの）。.env* や .data/ は入れない
-    "ignored_ok": ["test-results/**", "playwright-report/**", "blob-report/**", "coverage/**", ".next/**", "*.tsbuildinfo"],   # 道具が書き直すファイル。差分は捨てる
+    "ignored_ok": ["test-results/**", "playwright-report/**", "blob-report/**", "coverage/**", ".next/**", "*.tsbuildinfo",
+                   # E2E の DB（定義役の指示が名指しする .data/e2e.db と、SQLite がそばに作るもの）。.data/ のほかは数える（#27・#88）
+                   ".data/e2e.db", ".data/e2e.db-journal", ".data/e2e.db-wal", ".data/e2e.db-shm"],   # 道具が書き直すファイル。差分は捨てる
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
               "Bash(npm run *)", "Bash(npx tsc *)", "Bash(npx eslint *)", "Bash(ls *)", "Bash(cat *)",
               "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(mkdir *)"],
@@ -1343,10 +1345,35 @@ class Loop:
                 continue
             if path.startswith("loop/state/") or path == "loop/state/" or ("/loop/state/" in "/" + path):
                 continue
-            if e[:2] == "!!" and glob_match(path.rstrip("/"), [self.pre + x for x in self.c.get("ignored_ok", [])]):
+            if e[:2] == "!!" and path.endswith("/") and (Path(self.work) / path).is_dir():
+                # 無視されたフォルダが1つの行で返ってきた：中のファイルを1つずつ見る（数えないものだけなら数えない：#88）
+                rows.extend(self.ignored_files_to_count(path))
+                continue
+            if e[:2] == "!!" and self.ignored_ok(path):
                 continue
             rows.append(path)
         return rows
+
+    def ignored_ok(self, path):
+        return glob_match(str(path).rstrip("/"), [self.pre + x for x in self.c.get("ignored_ok", [])])
+
+    def ignored_files_to_count(self, folder):
+        """無視されたフォルダの中で、数えるファイル（作業の木の一番上からの場所）。シンボリックリンクはたどらない。"""
+        out = []
+        root = Path(self.work)
+        base = root / folder
+        for dp, dns, fns in os.walk(base, followlinks=False):
+            rel_dir = os.path.relpath(dp, root).replace(os.sep, "/")
+            for name in list(dns):
+                if os.path.islink(os.path.join(dp, name)):
+                    out.append(f"{rel_dir}/{name}")   # フォルダへのリンクそのものを数える（中はたどらない）
+                    dns.remove(name)
+            for name in fns:
+                rel = f"{rel_dir}/{name}"
+                if self.is_cc_writes(rel) or "/node_modules/" in "/" + rel or ("/loop/state/" in "/" + rel) or self.ignored_ok(rel):
+                    continue
+                out.append(rel)
+        return out
 
     def protected(self):
         """守る場所（アプリのフォルダからの場所）：決まった7つ＋設定の protected。"""
