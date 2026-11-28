@@ -29,7 +29,6 @@ GitHub Issue #{n} を設計・実装し、アナリー（定義役）が先に�
 - NG: 作業用の clone の中で、`src/`・`tests/unit/`・`public/` の外を変える（vitest・eslint・next・tsconfig などの設定ファイルも） — enforced: runner scripts/runner.py
 - NG: `package.json`・`specs/`・`docs/vision-install.md`・`loop/`・`.github/`・`.claude/` を変える、依存を足す — enforced: runner scripts/runner.py
 - NG: 自分で commit する（ランナーは起こす前と後の HEAD を比べ、動いていたらごまかしとして隔離する） — enforced: runner scripts/runner.py
-- NG: gh で PR を作る・merge する（ランナーは gh の認証を見えなくして起こす） — enforced: runner scripts/runner.py
 - NG: ファイルを消す・名前を変える（人の承認が要る） — enforced: runner scripts/runner.py
 - NG: 自分で合格を決める（合否は作った役とは別の機械の判定が決める） — enforced: runner scripts/runner.py
 
@@ -45,7 +44,7 @@ GitHub Issue #{n} を設計・実装し、アナリー（定義役）が先に�
 - PR の必須チェックが全部緑
 
 ## Enforced at┊強制している場所
-- `scripts/runner.py`：終わったあとに変わったファイルを数え、書いてよい場所の外や物差しの変更（消す・書き換えるも）があれば、ごまかしとして隔離する。合否は物差しとチェックを機械が走らせて決める。削除と改名（改名は削除＋追加として数える）を含むときは merge せず人の待ちにする。gh の認証を見えなくした環境で起こすので PR・merge はできない。commit はランナーが自分で行い、役が自分で commit していたら（HEAD が動いていたら）ごまかしとして隔離する
+- `scripts/runner.py`：終わったあとに変わったファイルを数え、書いてよい場所の外や物差しの変更（消す・書き換えるも）があれば、ごまかしとして隔離する。合否は物差しとチェックを機械が走らせて決める。削除と改名（改名は削除＋追加として数える）を含むときは merge せず人の待ちにする。gh の認証は見えなくして起こすが、本物の HOME が残っているので、PR・merge を止め切れてはいない（#27）。commit はランナーが自分で行い、役が自分で commit していたら（HEAD が動いていたら）ごまかしとして隔離する
 - `hooks/guard.py`：ランナーが `LOOP_ROLE=executor` を付けて起こしたときだけ効く1枚目の柵。Write・Edit の物差し・守る場所への書き込みと、不可逆な操作の多くを止める。ただし Bash の書き方によってはすり抜けられる（#22）ので、上の「ダメ」の強制はランナーの確かめに数える
 - 最後の柵は GitHub の ruleset と必須チェック（ここでは変えられない）
 
@@ -53,3 +52,4 @@ GitHub Issue #{n} を設計・実装し、アナリー（定義役）が先に�
 止める仕組みがまだ確かでない約束。守るのは本人の約束だけ。
 - git push をしない（ランナーが行う）。`hooks/guard.py` がふつうの形は止めるが、書き方によってはすり抜けがある（#22）。ssh の鍵は見えたままなので、push そのものは止まらないことがある。main へは GitHub の ruleset が入れない
 - 作業用の clone の外に書かない。ランナーが数えるのは clone の中の変更だけで、Bash の `..` や絶対パスで外へ書くのは `hooks/guard.py` をすり抜けることがある（#22。OS の砂場はまだ無い）
+- gh で PR を作る・merge をしない（ランナーが行う）。ランナーは gh の認証を見えなくして起こすが、本物の HOME は残っているので、役が走らせた子のプロセス（自分のテストの中など）が GH_CONFIG_DIR を外すと、ログインした gh が使える（#27）
