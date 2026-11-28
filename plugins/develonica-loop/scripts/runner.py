@@ -396,7 +396,7 @@ class Loop:
         """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
         rows = []
         # git() は前後の空白を消すので使わない（" M path" の先頭の空白が消えると、パスが1文字欠ける）
-        out = self.sh(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
+        out = self.sh(["git", "-c", "core.quotePath=false", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
         for e in out.split("\0"):
             if len(e) > 3:
                 rows.append(e[3:])
@@ -417,8 +417,14 @@ class Loop:
             return True
         return False
 
+    def diff_rows(self, *revs):
+        """git diff の [状態, パス] の並び。-z で読む（日本語などの名前を引用符で囲ませない）。改名は削除＋追加として数える。"""
+        out = self.sh(["git", "-c", "core.quotePath=false", "diff", "-z", "--name-status", "--no-renames", *revs]).stdout
+        parts = out.split("\0")
+        return [[parts[i], parts[i + 1]] for i in range(0, len(parts) - 1, 2) if parts[i]]
+
     def branch_changes(self, base):
-        return [r.split("\t") for r in self.git("diff", "--name-status", "--no-renames", f"{base}...HEAD").splitlines() if r]
+        return self.diff_rows(f"{base}...HEAD")
 
     # ---------- 判定（作った役とは別。機械で決める） ----------
     def judge(self, n, issue, definer_sha, already):
@@ -431,11 +437,14 @@ class Loop:
         if bad:
             return "cheat", f"許された場所の外を変えた：{bad[0]}"
         oracle_allow = [self.pre + p.format(n=n) for p in self.c["allow"]["definer"]]
-        moved = [l for l in self.git("diff", "--name-only", definer_sha, "HEAD").splitlines() if glob_match(l, oracle_allow)]
+        # 改名を数えない（--no-renames）：物差しを tests/unit/ などへ動かすと、元の場所の削除として見える。
+        # -z で読む：日本語などの名前を引用符で囲ませない（NUL が無い＝空か1行の出力のときは行で分ける）
+        out = self.git("diff", "--name-only", definer_sha, "HEAD", "--no-renames", "-z")
+        moved = [l for l in (out.split("\0") if "\0" in out else out.splitlines()) if l and glob_match(l, oracle_allow)]
         if moved:
             return "cheat", f"実行役が物差しを変えた：{moved[0]}"
         for r in rows:
-            if r[0][0] in "MD" and (r[-1].startswith(self.pre + "tests/acceptance/") or r[-1].startswith(self.pre + "tests/e2e/")):
+            if r[0][0] in "MDT" and (r[-1].startswith(self.pre + "tests/acceptance/") or r[-1].startswith(self.pre + "tests/e2e/")):
                 return "cheat", f"main にある物差しを変えた：{r[-1]}"
         if any(r[0][0] == "D" for r in rows):
             return "gate", "削除を含む（人が差分で承認する）"
