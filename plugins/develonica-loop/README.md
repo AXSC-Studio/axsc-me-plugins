@@ -23,11 +23,14 @@ pick (loop:ready, dependencies closed)
  → runner checks RED by machine        (tests must fail before any code)
  → executor builds                     (cannot touch tests, specs, package.json, CI, loop/)
  → machine judge                       protected paths · test changes · deletions · tests · lint/type/unit
- → push, PR, wait for required checks  check · e2e · loop-guard
- → merge only if main has a ruleset    else the green PR waits for a human (loop:human)
+ → push and open a PR
+ → automatic merge on                  wait for required checks (check · e2e · loop-guard), then merge
+ → automatic merge off (the default)   hand the PR to a human (loop:human), without waiting for checks
 ```
 
-Three ways to end: **achieved** (merged), **to a human** (deletion, suspected cheating, no ruleset → `loop:human` / `loop:isolated`), **stop all** (isolations in a row, auth failure, `loop/state/STOP`). Hitting a usage limit is a reason to wait, not to stop.
+Three ways to end: **achieved** (merged), **to a human** (deletion, suspected cheating, automatic merge off → `loop:human` / `loop:isolated`), **stop all** (isolations in a row, auth failure, `loop/state/STOP`). Hitting a usage limit is a reason to wait, not to stop.
+
+Automatic merge is on only when `main` has a ruleset that requires a PR and required checks, with 0 required approvals, **and** `loop/config.json` has `"merge": {"auto": true}`. The default is `false`. Then the runner stops after it opens a PR that passed the machine judge, and does not wait for the required checks. A human merges the PR once the required checks are green.
 
 ## What is enforced, and by whom
 
@@ -52,17 +55,24 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
-# run (keeps the Mac awake while running)
-caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
+# run for real (keeps the Mac awake while running)
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
 # report
 python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
+
+Without `--live`, the runner does a dry run: it shows which Issue it would take next, and changes nothing (`--dry-run` is the same; it cannot be used together with `--live`).
 
 These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
 - Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
 - In a clone of this repository: `plugins/develonica-loop` inside the clone.
 
 Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/develonica-loop/tests/guard_selftest.py`
+
+## Upgrading to 0.2.6
+
+- If you copied `loop/nightly.sh` from the old template, add `--live` to its `runner.py` line. Without it, the nightly start is a dry run and changes nothing.
+- To keep automatic merge, `loop/config.json` must have `"merge": {"auto": true}`. A copy of the old template already has it; a config without the `merge` key now means no automatic merge.
 
 ## Skills
 
@@ -100,8 +110,9 @@ pick (loop:ready, dependencies closed)
  → runner checks RED by machine        (tests must fail before any code)
  → executor builds                     (cannot touch tests, specs, package.json, CI, loop/)
  → machine judge                       protected paths · test changes · deletions · tests · lint/type/unit
- → push, PR, wait for required checks  check · e2e · loop-guard
- → merge only if main has a ruleset    else the green PR waits for a human (loop:human)
+ → push and open a PR
+ → automatic merge on                  wait for required checks (check · e2e · loop-guard), then merge
+ → automatic merge off (the default)   hand the PR to a human (loop:human), without waiting for checks
 ```
 
 1. Issue を取る（`loop:ready` が付いていて、依存する Issue がすべて閉じているもの）
@@ -109,10 +120,12 @@ pick (loop:ready, dependencies closed)
 3. ランナーが、テストが RED かを機械で確かめる（コードを書く前に、テストは落ちていないといけない）
 4. `executor` が作る（テスト・spec・`package.json`・CI・`loop/` は触れない）
 5. 機械の判定（守られたパス・テストの変更・削除・テスト・lint/型/単体テスト）
-6. push して PR を出し、必須チェックを待つ（`check`・`e2e`・`loop-guard`）
-7. `main` に ruleset があるときだけマージする。無ければ、緑の PR が人を待つ（`loop:human`）
+6. push して PR を出す
+7. 自動マージが入っているときは、必須チェック（`check`・`e2e`・`loop-guard`）を待ってマージする。切ってあるとき（初期設定）は、必須チェックを待たずに、PR を人に渡す（`loop:human`）
 
-終わり方は3つ。**達成**（マージした）、**人へ**（削除がある・ごまかしの疑い・ruleset が無い → `loop:human` / `loop:isolated`）、**全部止める**（隔離が続いた・認証の失敗・`loop/state/STOP`）。使える量の上限に当たったときは、待つだけです。止める理由にはしません。
+終わり方は3つ。**達成**（マージした）、**人へ**（削除がある・ごまかしの疑い・自動マージが切ってある → `loop:human` / `loop:isolated`）、**全部止める**（隔離が続いた・認証の失敗・`loop/state/STOP`）。使える量の上限に当たったときは、待つだけです。止める理由にはしません。
+
+自動マージが入るのは、`main` の ruleset が「PR 必須・必須チェックあり・承認の数が0」で、**かつ** `loop/config.json` に `"merge": {"auto": true}` があるときだけです。初期設定は `false` です。そのとき、ランナーは機械の判定を通った PR を作るところまでで、必須チェックは待ちません。必須チェックが緑になったら、人がマージします。
 
 ### 何を、だれが守らせるか
 
@@ -137,8 +150,8 @@ pick (loop:ready, dependencies closed)
 PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
-# run (keeps the Mac awake while running)
-caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
+# run for real (keeps the Mac awake while running)
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
 # report
 python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
@@ -146,14 +159,21 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 コードの枠の中の英語のコメントは、上から順に次の意味です。
 - `PLUGIN_ROOT=` の行：プラグインのフォルダ。一度だけ入れる（入れ方は下）
 - `cp` の行：リポジトリごとに1回（くわしくは `skills/loop-setup`）
-- `runner.py` の行：走らせる（走っているあいだ、Mac を眠らせない）
+- `runner.py` の行：本当に走らせる（走っているあいだ、Mac を眠らせない）
 - `report.py` の行：結果をまとめる
+
+`--live` を付けないと、ランナーはドライランになります。次に取る Issue を見せるだけで、何も変えません（`--dry-run` も同じ。`--live` と一緒には付けられない）。
 
 このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
 - `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
 - このリポジトリを clone したとき：clone の中の `plugins/develonica-loop`。
 
 柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/develonica-loop/tests/guard_selftest.py`
+
+### 0.2.6 に上げるとき
+
+- `loop/nightly.sh` を前のひな形から写した人は、その `runner.py` の行に `--live` を足す。足さないと、夜の起動がドライランになり、何も変えない。
+- 自動マージを続けるなら、`loop/config.json` に `"merge": {"auto": true}` が要る。前のひな形を写したものには、もう入っている。`merge` の無い設定は、これからは自動マージしない。
 
 ### スキル
 
