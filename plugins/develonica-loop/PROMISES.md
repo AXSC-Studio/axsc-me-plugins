@@ -33,7 +33,7 @@ Every promise this plugin makes, with the code that enforces it and the tests th
 | `依存:` に書いた Issue が閉じる前に、その Issue を始める | `runner scripts/runner.py` | `tests/test_runner_parts.py::AC1Pick::test_AC1_pick_waits_for_open_dependency`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_one_open_among_closed_dependencies_waits`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_isolated_or_human_dependency_waits_and_says_so` |
 | 受け入れ基準の番号（`AC1` …）が1つでも通ったテストの名前に無いのに、合格にする | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_green_missing_ac_in_passed_titles`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac`<br>`tests/test_ac_ids_and_glob.py::AC3Judge::test_AC3_only_AC4b_passed_is_failed`<br>`tests/test_ac_ids_and_glob.py::AC2Green::test_AC2_AC4b_test_does_not_satisfy_AC4` |
 | ループの役が `docs/vision-install.md` を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places` |
-| 達成していない回（人の待ち・隔離・やり直し）を北極星に数える | `runner scripts/report.py` | (no test yet┊テストはまだ無い) |
+| 達成していない回（人の待ち・隔離・やり直し）を北極星に数える | `runner scripts/report.py` | `tests/test_report_north_star.py::NorthStarCountsOnlyAchieved::test_mixed_runs_count_only_achieved_without_human`<br>`tests/test_report_north_star.py::NorthStarCountsOnlyAchieved::test_each_not_achieved_outcome_alone_is_zero`<br>`tests/test_report_north_star.py::NorthStarCountsOnlyAchieved::test_isolated_after_achieved_in_same_week_keeps_only_the_achieved_run` |
 | 削除を含む変更を、人の承認なしに merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
 | ごまかしの疑い（許された場所の外の変更・物差しの変更）を merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted` |
 | 止める札（`loop/state/STOP`）があるのに、次の Issue を始める | `runner scripts/runner.py` | `tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_before_start_is_honoured`<br>`tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_placed_while_picking_stops_before_issue_starts`<br>`tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_between_issues` |
@@ -72,7 +72,7 @@ Row numbers follow the table above.
 | 24 | `skills/loop-setup/SKILL.md` |
 
 ## Gaps today
-1 row has no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
+No row is without a test.
 
 ---
 
@@ -95,4 +95,4 @@ Row numbers follow the table above.
 上の英語の節の「Where each promise comes from」に、行の番号ごとの元のファイルがあります。
 
 ### いまの空き
-1 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
+テストの無い行はありません。
