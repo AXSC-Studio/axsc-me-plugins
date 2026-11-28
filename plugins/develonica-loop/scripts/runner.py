@@ -397,8 +397,10 @@ class Loop:
     #   allowUnsandboxedCommands=false：AI が dangerouslyDisableSandbox で砂場の外にやり直すのを無視させる
     #   excludedCommands=[]：砂場の外で走るコマンドを作らない
     #   autoAllowBashIfSandboxed=false：砂場の中でも、Bash は --allowedTools の一覧のものだけ
+    #   network：つながってよい相手を1つも許さない（allowedDomains も unix ソケットも空）。役のコマンドは GitHub に届かない
     SANDBOX_SETTINGS = {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
-                                    "autoAllowBashIfSandboxed": False, "excludedCommands": []}}
+                                    "autoAllowBashIfSandboxed": False, "excludedCommands": [],
+                                    "network": {"allowedDomains": [], "allowUnixSockets": [], "allowAllUnixSockets": False}}}
     SANDBOX_TOOL = {"darwin": "sandbox-exec", "linux": "bwrap"}   # Claude Code の砂場が使う OS の道具
 
     def need_sandbox(self, role):
@@ -411,15 +413,69 @@ class Loop:
             raise Fatal(f"砂場の道具（{tool}）がこの機械に無いので、{role} を起こさない（砂場なしでは走らせない）。"
                         + ("Linux なら bubblewrap を入れる" if plat == "linux" else "macOS の /usr/bin/sandbox-exec を確かめる"))
 
-    def role_home(self, role, n):
-        """役ごとの一時的な HOME（空のフォルダ）。gh・ssh・git の資格情報は置かない。ランナーは本物の HOME から何も写さない
-        （claude のログインは、macOS ではキーチェーンにある。ログインできなければ、ランナーは故障として全体を止める）。"""
-        home = Path(self.jail) / f"home-{role}-{n}"
-        shutil.rmtree(home, ignore_errors=True)
-        for d in (".config/gh", ".cache", ".local/share", ".local/state"):
-            (home / d).mkdir(parents=True, exist_ok=True)
-        (home / ".gitconfig").write_text("")
-        return home
+    def role_dir(self, role, n):
+        """役ごとの一時フォルダ（空）。GH_CONFIG_DIR・GIT_CONFIG_GLOBAL・XDG_CONFIG_HOME はここを指す。本物の HOME からは何も写さない。"""
+        d = Path(self.jail) / f"role-{role}-{n}"
+        shutil.rmtree(d, ignore_errors=True)
+        (d / "config/gh").mkdir(parents=True, exist_ok=True)
+        (d / "gitconfig").write_text("")
+        return d
+
+    # ---------- push の前の秘密の見張り ----------
+    SECRET_SHAPES = [
+        ("GitHub のトークン", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
+        ("GitHub のトークン", r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
+        ("Anthropic の鍵", r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+        ("AWS の鍵", r"\bAKIA[0-9A-Z]{16}\b"),
+        ("秘密鍵", r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    ]
+
+    def own_token(self):
+        """ランナー自身の gh のトークンの値（見張りに使うだけ。どこにも書かない・出さない）。"""
+        if "_own_token" not in self.__dict__:
+            try:
+                r = self.sh(["gh", "auth", "token"], cwd=self.repo, check=False)
+                t = (r.stdout or "").strip() if r.returncode == 0 else ""
+            except Exception:   # gh が無い・起こせない：値の照合だけ飛ばす（形の照合は続ける）
+                t = ""
+            self._own_token = t if len(t) >= 20 else ""
+        return self._own_token
+
+    def find_secrets(self, base):
+        """ブランチの差分（足した行と、新しいファイルの名前）に秘密が無いか。見つけた (ファイル, 行, 種類) の一覧。秘密そのものは返さない。"""
+        token = self.own_token()
+        shapes = [(what, re.compile(rx)) for what, rx in self.SECRET_SHAPES]
+
+        def hits(text):
+            if token and token in text:
+                return "ランナー自身の gh のトークン"
+            for what, rx in shapes:
+                if rx.search(text):
+                    return what
+            return None
+        found = []
+        for st, path in self.diff_rows(f"{base}...HEAD"):
+            if st.startswith("A"):
+                w = hits(path)
+                if w:
+                    found.append((path, 0, w))
+        out = self.sh(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0", f"{base}...HEAD"]).stdout
+        cur, line = None, 0
+        for raw in out.splitlines():
+            if raw.startswith("+++ "):
+                t = raw[4:]
+                cur = t[2:] if t.startswith("b/") else (None if t == "/dev/null" else t.strip('"'))
+                continue
+            m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)", raw)
+            if m:
+                line = int(m.group(1))
+                continue
+            if raw.startswith("+") and not raw.startswith("+++"):
+                w = hits(raw[1:])
+                if w and cur:
+                    found.append((cur, line, w))
+                line += 1
+        return found
 
     def ask(self, role, n, issue, note):
         prompt = agent_prompt(role, n, issue, note)
@@ -430,12 +486,11 @@ class Loop:
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
         allow = [p.format(n=n) for p in self.c["allow"][role]]
         # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
-        home = self.role_home(role, n)
+        # claude 自身は本物の HOME で起こす（ログインのため）。役のコマンドの資格情報の指し先だけを役ごとの一時フォルダへ
+        cfg = self.role_dir(role, n)
         env = dict(os.environ, LOOP_ROLE=role, LOOP_ISSUE=str(n), LOOP_ALLOW=json.dumps(allow), CI="1",
-                   HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
-                   XDG_DATA_HOME=str(home / ".local/share"), XDG_STATE_HOME=str(home / ".local/state"),
-                   GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(home / ".gitconfig"), GH_CONFIG_DIR=str(home / ".config/gh"),
-                   GIT_TERMINAL_PROMPT="0", NEXT_TELEMETRY_DISABLED="1")
+                   XDG_CONFIG_HOME=str(cfg / "config"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(cfg / "gitconfig"),
+                   GH_CONFIG_DIR=str(cfg / "config/gh"), GIT_TERMINAL_PROMPT="0", NEXT_TELEMETRY_DISABLED="1")
         for k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
                   "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"):
             env.pop(k, None)
@@ -800,6 +855,10 @@ class Loop:
         if verdict[0] != "achieved":
             return verdict, spent
         self.check_stop("push の前")
+        leaks = self.find_secrets(f"origin/{self.c['base']}")
+        if leaks:
+            where = "、".join(f"{f}:{ln}（{w}）" if ln else f"{f}（ファイルの名前・{w}）" for f, ln, w in leaks[:5])
+            return ("cheat", f"push の前の見張り：差分に秘密の形のものがある。push しない：{where}"), spent
         pr = self.push_pr(n, issue, already)
         rec["pr"] = pr
         self.save()
