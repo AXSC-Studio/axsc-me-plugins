@@ -399,6 +399,17 @@ class Loop:
             return None
 
     def trust(self, n):
+        """trust_one の包み。答えが欠けていても例外で夜を止めず、その Issue を「分からない」にする。
+        書き込み権の答えは、1つの Issue を見る間だけ覚える（夜の途中で取り消された権限を使い続けない）。"""
+        self._perm = {}
+        try:
+            return self.trust_one(n)
+        except Exception as e:
+            return "unknown", f"GitHub の答えを読めない（{type(e).__name__}）"
+        finally:
+            self._perm = {}
+
+    def trust_one(self, n):
         """("ok"|"human"|"unknown", 理由)。書き込み権のある人が立て、loop:ready も最後に書き込み権のある人が付け、
         そのあとに本文も題も変わっていないときだけ ok。GitHub から分からないときは unknown（取らない）。"""
         ready = self.c["labels"]["ready"]
@@ -408,6 +419,8 @@ class Loop:
         try:
             issue = json.loads(r.stdout)["data"]["repository"]["issue"]
             nodes = issue["timelineItems"]["nodes"]
+            if not isinstance(nodes, list) or not all(isinstance(x, dict) for x in nodes):
+                raise ValueError("出来事の一覧が欠けている")
         except Exception:
             return "unknown", "GitHub から、だれが立て・だれがラベルを付けたかを読めない"
         author = (issue.get("author") or {}).get("login")
@@ -430,10 +443,10 @@ class Loop:
         edited = self._t(issue.get("lastEditedAt")) if issue.get("lastEditedAt") else None
         if issue.get("lastEditedAt") and edited is None:
             return "unknown", "本文を直した時が読めない"
-        if edited and edited > at:
+        if edited and edited >= at:   # 同じ秒はどちらが先か分からない：「あと」として扱う
             return "human", f"{ready} を付けたあと（{last.get('createdAt')}）に本文が変わった（{issue.get('lastEditedAt')}）"
         renamed = [self._t(x.get("createdAt")) for x in nodes if x.get("__typename") == "RenamedTitleEvent"]
-        if any(t is None or t > at for t in renamed):
+        if any(t is None or t >= at for t in renamed):
             return "human", f"{ready} を付けたあとに題が変わった"
         return "ok", ""
 
