@@ -591,10 +591,9 @@ class Loop:
         return False
 
     def diff_rows(self, *revs):
-        """git diff の [状態, パス] の並び。-z で読む（日本語などの名前を引用符で囲ませない）。改名は削除＋追加として数える。"""
-        # core.quotePath=false は -c ではなく環境で渡す（命令の形を「git diff --name-status …」のままにする）
-        env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.quotePath", "GIT_CONFIG_VALUE_0": "false"}
-        out = self.sh(["git", "diff", "--name-status", "--no-renames", "-z", *revs], env=env).stdout
+        """git diff の [状態, パス] の並び。-z で読む（-z なら日本語などの名前も引用符で囲まれない）。改名は削除＋追加として数える。
+        環境は上書きしない（外から渡された git の設定を消さない。hook を止める設定は sh が足す）。"""
+        out = self.sh(["git", "diff", "--name-status", "--no-renames", "-z", *revs]).stdout
         if "\0" not in out:   # NUL が無い（空か、行で返す git）ときは「状態<TAB>パス」の行で読む
             return [r.split("\t", 1) for r in out.splitlines() if "\t" in r]
         parts = out.split("\0")
