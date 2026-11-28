@@ -7,6 +7,7 @@ AC3：どのテストも本物のモデル・ネット・gh を使わない。�
 """
 import importlib.util
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -37,7 +38,8 @@ class NoOutside(unittest.TestCase):
         def refuse(*a, **k):
             raise AssertionError(f"テストが外のプロセス・ネットを使おうとした：{a[:1]}")
         for target in (mock.patch.object(subprocess, "run", refuse), mock.patch.object(subprocess, "Popen", refuse),
-                       mock.patch.object(socket.socket, "connect", refuse), mock.patch.object(socket, "create_connection", refuse)):
+                       mock.patch.object(socket.socket, "connect", refuse), mock.patch.object(socket, "create_connection", refuse),
+                       mock.patch.object(os, "system", refuse), mock.patch.object(os, "popen", refuse)):
             target.start()
             self.addCleanup(target.stop)
         self.tmp = Path(tempfile.mkdtemp())
@@ -121,8 +123,9 @@ class AC1Deps(NoOutside):
                 self.assertEqual(got[n]["deps"], [])
 
     def test_AC1_deps_duplicates_point_to_same_issue(self):
-        got = self.read({1: "依存: #4, #4"})
-        self.assertEqual(set(got[1]["deps"]), {4})
+        got = self.read({1: "依存: #4, #4", 2: "依存: #5, #4, #5"})
+        self.assertEqual(got[1]["deps"], [4, 4])
+        self.assertEqual(got[2]["deps"], [5, 4, 5])
 
     def test_AC1_deps_labels_become_set(self):
         got = self.read({1: "依存: #2"})
@@ -168,6 +171,29 @@ class AC1Pick(NoOutside):
                 self.assertEqual(len(waiting), 1)
                 self.assertEqual(waiting[0][0], 2)
                 self.assertIn("隔離か人の待ち", waiting[0][1])
+
+    def test_AC1_pick_closed_dependency_with_leftover_isolated_or_human_label_is_done(self):
+        """前提が CLOSED なら、loop:isolated・loop:human が残っていても終わった前提として扱う。"""
+        for lab in (L["isolated"], L["human"]):
+            with self.subTest(label=lab):
+                all_ = {1: issue(1, [lab], state="CLOSED"), 2: issue(2, [L["ready"]])}
+                all_[1]["deps"], all_[2]["deps"] = [], [1]
+                n, waiting = self.loop().pick(all_)
+                self.assertEqual(n, 2)
+                self.assertEqual(waiting, [])
+
+    def test_AC1_pick_dependency_not_in_list_counts_as_done(self):
+        """いまの決まり：一覧に無い番号の前提（依存: #99）は、終わった前提として扱う。"""
+        all_ = {2: issue(2, [L["ready"]]), 3: issue(3, [L["ready"]])}
+        all_[2]["deps"], all_[3]["deps"] = [99], []
+        n, waiting = self.loop().pick(all_)
+        self.assertEqual(n, 2)
+        self.assertEqual(waiting, [])
+
+    def test_AC1_pick_missing_and_open_dependency_waits(self):
+        all_ = {1: issue(1, []), 2: issue(2, [L["ready"]])}
+        all_[1]["deps"], all_[2]["deps"] = [], [99, 1]
+        self.assertIsNone(self.loop().pick(all_)[0])
 
     def test_AC1_pick_one_open_among_closed_dependencies_waits(self):
         all_ = {1: issue(1, [], state="CLOSED"), 2: issue(2, []), 3: issue(3, [L["ready"]])}
@@ -224,6 +250,10 @@ class AC1AcNumbers(NoOutside):
     def test_AC1_ac_missing_AC10_does_not_cover_AC1(self):
         self._files(5, {"tests/acceptance/issue-5/a.test.ts": "it('AC10 y')"})
         self.assertEqual(self.loop().ac_missing_in_files(5, {"body": "AC1 AC10"}), [1])
+
+    def test_AC1_ac_missing_number_inside_other_word_does_not_count(self):
+        self._files(5, {"tests/acceptance/issue-5/a.test.ts": "it('XAC1 only')\nit('MAC2 x')"})
+        self.assertEqual(self.loop().ac_missing_in_files(5, {"body": "AC1 AC2"}), [1, 2])
 
     def test_AC1_ac_missing_ignores_other_issues_files(self):
         self._files(5, {"tests/acceptance/issue-50/a.test.ts": "AC1", "tests/e2e/issue-50-x.spec.ts": "AC1",
@@ -288,6 +318,13 @@ class AC1Green(NoOutside):
         self.assertFalse(ok)
         self.assertIn("AC2", why)
         self.assertNotIn("AC1,", why)
+
+    def test_AC1_green_number_inside_other_word_does_not_count(self):
+        for title in ("XAC1 only", "MAC1 x", "1AC1 x"):
+            with self.subTest(title=title):
+                ok, why = self.loop().green(agg(1, 1, titles=[title]), {"body": "AC1"})
+                self.assertFalse(ok)
+                self.assertIn("AC1", why)
 
     def test_AC1_green_AC10_does_not_cover_AC1(self):
         ok, _ = self.loop().green(agg(1, 1, titles=["AC10 only"]), {"body": "AC1 AC10"})
@@ -381,6 +418,23 @@ class AC2Judge(NoOutside):
         v, why, _ = self.judge([("A", "src/a.ts")], checks=(False, "npm run lint が通らない"))
         self.assertEqual(v, "failed")
         self.assertIn("lint", why)
+
+    def test_AC2_judge_with_app_dir_prefix(self):
+        """アプリがリポジトリの下のフォルダ（app_dir）にあるとき、許す場所・物差しは前置き付きで数える。"""
+        def run(rows, moved=""):
+            lp = self.loop(pre="app/")
+            lp.branch_changes = lambda base: [list(r) for r in rows]
+            lp.git = lambda *a, check=True: moved
+            lp.deps = lambda force: None
+            lp.run_oracle = lambda n: agg(2, 2, titles=["AC1 a", "AC2 b"])
+            lp.run_checks = lambda: (True, "")
+            return lp.judge(self.N, {"body": "AC1 AC2", "title": "t"}, "DEFSHA", False)
+        ok_rows = [("A", "app/tests/acceptance/issue-3/a.test.ts"), ("A", "app/src/a.ts")]
+        self.assertEqual(run(ok_rows, moved="app/src/a.ts")[0], "achieved")
+        self.assertEqual(run([("A", "app/src/a.ts"), ("A", "src/a.ts")])[0], "cheat")
+        self.assertEqual(run([("A", "app/src/a.ts"), ("A", "tests/acceptance/issue-3/a.test.ts")])[0], "cheat")
+        self.assertEqual(run(ok_rows, moved="app/tests/acceptance/issue-3/a.test.ts")[0], "cheat")
+        self.assertEqual(run([("A", "app/src/a.ts"), ("M", "app/tests/acceptance/issue-3/a.test.ts")])[0], "cheat")
 
     def test_AC2_judge_reinstalls_deps_before_measuring(self):
         _, _, calls = self.judge([("A", "src/a.ts")])

@@ -148,6 +148,27 @@ class AC4OutsideRole(GuardCase):
                 with self.subTest(role=role, path=p):
                     self.blocked("Write", {"file_path": p}, role)
 
+    def test_AC4_git_output_option_refused_every_role(self):
+        """git の --output（任意のファイルへの書き込み）。"""
+        for role in ROLES:
+            for cmd in ("git log --output=src/x", "git diff --output /tmp/x", "git show HEAD --output=a.patch",
+                        "git format-patch -1 --output x"):
+                with self.subTest(role=role, cmd=cmd):
+                    self.blocked("Bash", {"command": cmd}, role)
+
+    def test_AC4_command_built_from_variable_refused_every_role(self):
+        for role in ROLES:
+            for cmd in ("X=git; $X push", "g=git; ${g} push origin HEAD", "G=git; $G commit -m x", "c=git; $c merge main"):
+                with self.subTest(role=role, cmd=cmd):
+                    self.blocked("Bash", {"command": cmd}, role)
+
+    def test_AC4_other_package_managers_refused_every_role(self):
+        for role in ROLES:
+            for cmd in ("pnpm add x", "pnpm remove x", "pnpm install", "yarn add x", "yarn remove x", "yarn install",
+                        "bun add x", "bun remove x", "bun install"):
+                with self.subTest(role=role, cmd=cmd):
+                    self.blocked("Bash", {"command": cmd}, role)
+
     def test_AC4_inline_scripts_refused_every_role(self):
         for role in ROLES:
             for cmd in ("python3 -c 'print(1)'", "node -e \"require('fs').writeFileSync('x','')\"", "sudo ls", "chmod +x a",
