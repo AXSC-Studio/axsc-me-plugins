@@ -23,6 +23,7 @@ Vision Install（`docs/vision-install.md`）を変える Issue はループに�
 - NG: `依存:` に書いた Issue が閉じる前に、その Issue を始める — enforced: runner scripts/runner.py
 - NG: 受け入れ基準の番号（`AC1` …）が1つでも通ったテストの名前に無いのに、合格にする — enforced: runner scripts/runner.py
 - NG: ループの役が `docs/vision-install.md` を変える — enforced: runner scripts/runner.py
+- NG: 書き込み権の無い人が立てたか `loop:ready` を付けた Issue、`loop:ready` のあとに本文か題が変わった Issue、だれが立て・だれが付けたかを GitHub から確かめられない Issue を回す — enforced: runner scripts/runner.py
 
 ## Declared, not enforced yet┊宣言だけ（まだ強制していない）
 - Vision Install（`docs/vision-install.md`）を変える Issue に `loop:ready` を付ける。いまは人が気をつけるだけで、ランナーは Issue の中身を見て外さない

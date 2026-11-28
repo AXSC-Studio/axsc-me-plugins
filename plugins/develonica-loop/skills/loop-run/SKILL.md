@@ -35,6 +35,7 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 - NG: ごまかしの疑い（許された場所の外の変更・物差しの変更）を merge する — enforced: runner scripts/runner.py
 - NG: 止める札（`loop/state/STOP`）があるのに、次の Issue を始める — enforced: runner scripts/runner.py
 - NG: 使用量の上限に当たったことを理由に、全体を止める — enforced: runner scripts/runner.py
+- NG: `loop/config.json` の `merge.auto` が真偽値の `true` でないのに、自動で merge する — enforced: runner scripts/runner.py
 
 ## Declared, not enforced yet┊宣言だけ（まだ強制していない）
 - AI が `launchctl` を打つ（登録は人が行う）。hook は `launchctl` を止める決まりを持たず、ランナーが起こした役（`LOOP_ROLE` がある）にしか効かない
