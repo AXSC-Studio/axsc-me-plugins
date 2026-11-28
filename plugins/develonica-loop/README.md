@@ -13,7 +13,7 @@ claude plugin marketplace add AXSC-Studio/develonica-io-plugins
 claude plugin install develonica-loop@develonica-io-plugins --scope project
 ```
 
-Or in Claude Code: `/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
+Or in Claude Code (Claude Code v2.1.275 or later): `/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
 
 ## How one Issue runs
 
@@ -48,15 +48,21 @@ Three ways to end: **achieved** (merged), **to a human** (deletion, suspected ch
 ## Use
 
 ```bash
+# the plugin folder, set once (see below)
+PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
-cp ${CLAUDE_PLUGIN_ROOT}/templates/config.json loop/config.json
+cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
 # run (keeps the Mac awake while running)
-caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo .
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
 # report
-python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/report.py --repo .
+python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
 
-Self-test of the fence: `python3 -I tests/guard_selftest.py`
+These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
+- Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
+- In a clone of this repository: `plugins/develonica-loop` inside the clone.
+
+Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/develonica-loop/tests/guard_selftest.py`
 
 ## Skills
 
@@ -84,7 +90,7 @@ claude plugin marketplace add AXSC-Studio/develonica-io-plugins
 claude plugin install develonica-loop@develonica-io-plugins --scope project
 ```
 
-Claude Code の中からなら：`/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
+Claude Code の中からなら（Claude Code v2.1.275 以降）：`/plugin install develonica-loop --marketplace AXSC-Studio/develonica-io-plugins`
 
 ### Issue 1つの流れ
 
@@ -127,20 +133,27 @@ pick (loop:ready, dependencies closed)
 ### 使い方
 
 ```bash
+# the plugin folder, set once (see below)
+PLUGIN_ROOT=/absolute/path/to/plugins/develonica-loop
 # once per repo (see skills/loop-setup)
-cp ${CLAUDE_PLUGIN_ROOT}/templates/config.json loop/config.json
+cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
 # run (keeps the Mac awake while running)
-caffeinate -i python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo .
+caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo .
 # report
-python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/report.py --repo .
+python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 ```
 
 コードの枠の中の英語のコメントは、上から順に次の意味です。
+- `PLUGIN_ROOT=` の行：プラグインのフォルダ。一度だけ入れる（入れ方は下）
 - `cp` の行：リポジトリごとに1回（くわしくは `skills/loop-setup`）
 - `runner.py` の行：走らせる（走っているあいだ、Mac を眠らせない）
 - `report.py` の行：結果をまとめる
 
-柵の自己テスト：`python3 -I tests/guard_selftest.py`
+このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
+- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/develonica-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
+- このリポジトリを clone したとき：clone の中の `plugins/develonica-loop`。
+
+柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/develonica-loop/tests/guard_selftest.py`
 
 ### スキル
 
