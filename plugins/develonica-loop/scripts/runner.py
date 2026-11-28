@@ -18,6 +18,8 @@ loop:human に積み、残りを回す。全体を止めるのは3つだけ：�
 （loop/state/STOP）。使用量の上限は「止まる理由」ではなく「待つ理由」。
 
 止める権限はこのランナーと GitHub（ruleset・必須チェック）が持つ。プラグインの hook は1枚目の柵。
+役の指示は agents/ の人格から読む：definer ← agents/analy.md（アナリー）、executor ← agents/akito.md（アキト）。
+ランナーはコードで、人格ではない。
 テストや判定のコマンドは、git・gh の認証を見えなくした環境で走らせる（残る穴：OS の砂場は無い。README 参照）。
 """
 import argparse
@@ -53,6 +55,7 @@ DEFAULTS = {
     "allow": {
         "definer": ["tests/acceptance/issue-{n}/**", "tests/e2e/issue-{n}-*.spec.ts"],
         "executor": ["src/**", "tests/unit/**", "public/**"],
+        "auditor": ["tests/attack/**"],
     },
     "regenerated": ["AGENTS.md", "next-env.d.ts"],   # 道具が書き直すファイル。差分は捨てる
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
@@ -67,8 +70,31 @@ FATAL_WORDS = ("failed to authenticate", "claude auth login", "not logged in", "
                "oauth token has expired", "command not found")
 
 
+# 役（コードと hook の名前）→ 指示を読む人格のファイル。人格は agents/ に定義したものだけ
+AGENT_FOR_ROLE = {"definer": "analy.md", "executor": "akito.md"}
+
+
 class Fatal(Exception):
     pass
+
+
+def agent_body(role):
+    """役の指示の本文を agents/ の人格のファイルから読む（先頭の frontmatter は外す）。"""
+    text = (PLUGIN / "agents" / AGENT_FOR_ROLE[role]).read_text(encoding="utf-8")
+    lines = text.split("\n")
+    if lines and lines[0].rstrip("\r") == "---":
+        for i in range(1, len(lines)):
+            if lines[i].rstrip("\r") == "---":
+                return "\n".join(lines[i + 1:]).strip("\n")
+    return text.strip("\n")
+
+
+def agent_prompt(role, n, issue, note):
+    """役の指示＋Issue の題と本文＋前の試みの失敗。{n} を置き換えるのは人格の本文だけ
+    （Issue の本文や失敗の理由に {n} などが書いてあっても、指示の組み立てには使わない）。"""
+    return (agent_body(role).replace("{n}", str(n))
+            + f"\n\n---\nIssue #{n}：{issue['title']}\n\n{issue.get('body') or ''}\n\n"
+            + f"前の試みの失敗（同じ失敗をしない。ここに書かれた理由を最初に直す）：\n{note or 'なし'}\n")
 
 
 def glob_match(path, patterns):
@@ -225,9 +251,7 @@ class Loop:
 
     # ---------- AI の役 ----------
     def ask(self, role, n, issue, note):
-        tpl = (PLUGIN / f"prompts/{role}.md").read_text()
-        prompt = tpl.replace("{n}", str(n)).replace("{title}", issue["title"]).replace("{body}", issue.get("body") or "") \
-            .replace("{note}", note or "なし")
+        prompt = agent_prompt(role, n, issue, note)
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
