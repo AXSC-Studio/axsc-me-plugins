@@ -79,14 +79,30 @@ class Fatal(Exception):
 
 
 def agent_body(role):
-    """役の指示の本文を agents/ の人格のファイルから読む（先頭の frontmatter は外す）。"""
-    text = (PLUGIN / "agents" / AGENT_FOR_ROLE[role]).read_text(encoding="utf-8")
+    """役の指示の本文を agents/ の人格のファイルから読む（先頭の frontmatter は外す）。
+    読めないとき（役に人格が無い・ファイルが無い・frontmatter が閉じていない）は、その Issue の失敗ではなく
+    仕組みの故障として全体を止める（frontmatter ごとモデルに渡したり、別の役の指示で動いたりしない）。"""
+    name = AGENT_FOR_ROLE.get(role)
+    if name is None:
+        raise Fatal(f"役 {role} の指示を読む人格が agents/ に決まっていない（AGENT_FOR_ROLE：{sorted(AGENT_FOR_ROLE)}）")
+    path = PLUGIN / "agents" / name
+    try:
+        text = path.read_text(encoding="utf-8-sig")   # 先頭の BOM は外す
+    except (OSError, UnicodeDecodeError) as e:
+        raise Fatal(f"役 {role} の指示（agents/{name}）を読めない：{e}")
     lines = text.split("\n")
     if lines and lines[0].rstrip("\r") == "---":
         for i in range(1, len(lines)):
             if lines[i].rstrip("\r") == "---":
-                return "\n".join(lines[i + 1:]).strip("\n")
-    return text.strip("\n")
+                body = "\n".join(lines[i + 1:]).strip("\n")
+                break
+        else:
+            raise Fatal(f"agents/{name} の frontmatter が閉じていない（2つ目の --- の行が無い）")
+    else:
+        body = text.strip("\n")
+    if not body.strip():
+        raise Fatal(f"agents/{name} の本文が空")
+    return body
 
 
 def agent_prompt(role, n, issue, note):
@@ -549,9 +565,12 @@ class Loop:
             else:
                 definer_sha = self.git("rev-parse", "HEAD")
         if not definer_sha:
+            head = self.git("rev-parse", "HEAD")
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
             self.drop_regenerated()
+            if self.git("rev-parse", "HEAD") != head:
+                return ("cheat", "定義役が自分で commit した（commit はランナーが行う。中身を数えられないので認めない）"), spent
             if not res["ok"]:
                 return ("failed", f"定義役の呼び出しが失敗（{res.get('subtype') or 'error'}）：{res['said'][-300:]}"), spent
             out = self.outside(self.dirty(), "definer", n)
@@ -572,9 +591,12 @@ class Loop:
         self.log("trace", kind="red", issue=n, total=red["total"], passed=red["passed"], failed=red["failed"], broken=red["broken"])
         already, _ = self.green(red, issue)
         if not already:
+            head = self.git("rev-parse", "HEAD")
             res = self.ask("executor", n, issue, rec["note"])
             add(res)
             self.drop_regenerated()
+            if self.git("rev-parse", "HEAD") != head:
+                return ("cheat", "実行役が自分で commit した（commit はランナーが行う）"), spent
             out = self.outside(self.dirty(), "executor", n)
             if out:
                 return ("cheat", f"実行役が許された場所の外を変えた：{out[0]}"), spent

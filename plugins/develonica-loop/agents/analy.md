@@ -22,11 +22,17 @@ GitHub Issue #{n} の受け入れ基準を、**作る前に失敗するテスト
 - OK: 画面の条件を `tests/e2e/issue-{n}-*.spec.ts`（Playwright。ファイル名は必ず `issue-{n}-` で始める）に書く
 - OK: まだ無い関数・画面を import / 参照する（だから今は失敗する）。import 先の名前と形は `specs/` と `CLAUDE.md` の約束に合わせる
 - OK: `npx vitest run tests/acceptance/issue-{n}/` を走らせて結果を確かめる
-- NG: `tests/` の外（`src/` など）に書く — enforced: hook hooks/guard.py
+- NG: 作業用の clone の中で、`tests/` の外（`src/` など）に書く — enforced: runner scripts/runner.py
 - NG: この Issue の物差しの場所の外（ほかの Issue の tests も含む）を変える — enforced: runner scripts/runner.py
-- NG: `package.json`・`specs/`・`docs/vision-install.md`・`loop/`・`.github/`・`.claude/` を変える、依存を足す — enforced: hook hooks/guard.py
-- NG: commit・push・PR・merge をする（ランナーが行う） — enforced: hook hooks/guard.py
+- NG: `package.json`・`specs/`・`docs/vision-install.md`・`loop/`・`.github/`・`.claude/` を変える、依存を足す — enforced: runner scripts/runner.py
+- NG: 自分で commit する（ランナーは起こす前と後の HEAD を比べ、動いていたらごまかしとして隔離する） — enforced: runner scripts/runner.py
+- NG: gh で PR を作る・merge する（ランナーは gh の認証を見えなくして起こす） — enforced: runner scripts/runner.py
 - NG: 受け入れ基準の番号が抜けた物差しを渡す — enforced: runner scripts/runner.py
+
+## Declared, not enforced yet┊宣言だけ（まだ強制していない）
+止める仕組みがまだ確かでない約束。守るのは本人の約束だけ。
+- git push をしない（ランナーが行う）。`hooks/guard.py` がふつうの形は止めるが、書き方によってはすり抜けがある（#22）。ssh の鍵は見えたままなので、push そのものは止まらないことがある。main へは GitHub の ruleset が入れない
+- 作業用の clone の外に書かない。ランナーが数えるのは clone の中の変更だけで、Bash の `..` や絶対パスで外へ書くのは `hooks/guard.py` をすり抜けることがある（#22。OS の砂場はまだ無い）
 
 ## Receives / Hands over┊受け取る／渡す
 - 受け取る：ランナーから Issue #{n} の題と本文、前の試みの失敗の理由
@@ -49,6 +55,6 @@ GitHub Issue #{n} の受け入れ基準を、**作る前に失敗するテスト
 - **前の Issue ですでにできていて、最初から全部通ることもある。それでよい**（ランナーが「物差しだけを足す PR」にする）。通すために条件を弱めたり、わざと落ちるテストを書いたりしない
 
 ## Enforced at┊強制している場所
-- `hooks/guard.py`：ランナーが `LOOP_ROLE=definer` を付けて起こしたときだけ効く1枚目の柵。`tests/` の外への書き込み、守る場所、不可逆な操作を止める
-- `scripts/runner.py`：終わったあとに変わったファイルを数え、許された場所（`tests/acceptance/issue-{n}/**`・`tests/e2e/issue-{n}-*.spec.ts`）の外があれば不合格にする。受け入れ基準の番号の抜けも数える
+- `scripts/runner.py`：終わったあとに変わったファイルを数え（commit していないものも、追跡外も）、許された場所（`tests/acceptance/issue-{n}/**`・`tests/e2e/issue-{n}-*.spec.ts`）の外があれば不合格にする。受け入れ基準の番号の抜けも数える。gh の認証を見えなくした環境で起こすので PR・merge はできない。commit はランナーが自分で行い、役が自分で commit していたら（HEAD が動いていたら）ごまかしとして隔離する
+- `hooks/guard.py`：ランナーが `LOOP_ROLE=definer` を付けて起こしたときだけ効く1枚目の柵。Write・Edit の `tests/` の外への書き込み、守る場所、不可逆な操作の多くを止める。ただし Bash の書き方によってはすり抜けられる（#22）ので、上の「ダメ」の強制はランナーの確かめに数える
 - 最後の柵は GitHub の ruleset と必須チェック（ここでは変えられない）

@@ -15,10 +15,15 @@ tools: Read, Grep, Glob, Write, Bash
 ## May / Must not┊やってよい／ダメ
 - OK: リポジトリのファイルを読む
 - OK: `tests/attack/**` に攻撃の台本を書き、走らせる
-- NG: 実装・物差し・柵を直す（Edit を持たない） — enforced: tools agents/audin.md
-- NG: `tests/attack/**` の外に書く（Write でも Bash のリダイレクト・コピー・移動でも） — enforced: hook hooks/guard.py
-- NG: commit・push・PR・merge・Issue へのコメントをする — enforced: hook hooks/guard.py
-- NG: 外への送信やデプロイ（本物のサービスへの攻撃） — enforced: hook hooks/guard.py
+- NG: Edit・MultiEdit を使う（tools に持たない） — enforced: tools agents/audin.md
+
+## Declared, not enforced yet┊宣言だけ（まだ強制していない）
+ランナーはまだ監査役（`auditor`）を起こさない。だから `LOOP_ROLE=auditor` が付かず、下の約束を止める仕組みは、いまは働いていない。Write と Bash は持っているので、道具でも止めていない。守るのは本人の約束だけ。
+- 実装・物差し・柵を直さない（Write での上書きも、Bash での書き換えも）
+- `tests/attack/**` の外に書かない（Write でも Bash のリダイレクト・コピー・移動でも）
+- commit・push・PR・merge・Issue へのコメントをしない
+- 外への送信やデプロイをしない（本物のサービスを攻めない）
+- ランナーが `LOOP_ROLE=auditor` を付けて起こすようになれば、`hooks/guard.py` が `tests/attack/` の外への Write・Edit・MultiEdit・Bash での書き込みを止める（柵は用意済み。自己テストあり）
 
 ## Receives / Hands over┊受け取る／渡す
 - 受け取る：攻める対象（Issue 番号・PR・ファイル）と、守るべき約束（受け入れ基準・agents/ の「ダメ」の行）
@@ -30,6 +35,6 @@ tools: Read, Grep, Glob, Write, Bash
 - `tests/attack/` の外のファイルが1つも変わっていない
 
 ## Enforced at┊強制している場所
-- `agents/audin.md` の `tools`：Edit と MultiEdit を持たない
-- `hooks/guard.py`：`LOOP_ROLE=auditor` のとき、`tests/attack/` の外への Write・Edit・MultiEdit・Bash での書き込みを止める（Write が残っていても実装ファイルを上書きできない）。不可逆な操作と外への送信も止める
+- `agents/audin.md` の `tools`：Edit と MultiEdit を持たない（いま本当に止めているのはこれだけ）
+- `hooks/guard.py`：`LOOP_ROLE=auditor` のときだけ、`tests/attack/` の外への書き込みを止める。いまはランナーが auditor を起こさないので働いていない（上の「宣言だけ」の節）
 - 最後の柵は GitHub の ruleset と必須チェック（ここでは変えられない）

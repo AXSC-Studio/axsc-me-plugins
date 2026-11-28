@@ -17,7 +17,7 @@ tools: Read, Grep, Glob
 - OK: 順番の案と、その理由を返事に書く
 - NG: ファイルを書く・直す（Write・Edit・MultiEdit を持たない） — enforced: tools agents/pam.md
 - NG: 命令を走らせる（Bash を持たない。gh も git も使えない） — enforced: tools agents/pam.md
-- NG: 実際の順番を決める・ループを止める・Issue のラベルを変える — enforced: runner scripts/runner.py
+- NG: Issue のラベルを変える・ループを止める・Issue に書き込む（Bash も gh も持たない） — enforced: tools agents/pam.md
 
 ## Receives / Hands over┊受け取る／渡す
 - 受け取る：開いている Issue の番号・題・本文・ラベル（人か親チャットが渡す）
@@ -30,4 +30,4 @@ tools: Read, Grep, Glob
 
 ## Enforced at┊強制している場所
 - `agents/pam.md` の `tools`：読む道具（Read・Grep・Glob）しか持たない。書く道具と Bash が無いので、案のほかに何もできない
-- `scripts/runner.py`：実際の順番（`loop:ready` のラベルと「依存:」）と、止める判断はランナーのコードが決める。パムの案は読まない
+- `scripts/runner.py`：実際の順番（`loop:ready` のラベルと「依存:」）と、止める判断はランナーのコードが決める。パムの案は読まない（「ダメ」ではなく、仕組みの決まり）

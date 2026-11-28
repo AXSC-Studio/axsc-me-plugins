@@ -93,7 +93,8 @@ def check_path(rel, role):
         deny(f"実行役は物差し（{rel}）を変えられない。物差しが間違っていると思うなら、理由を書いて終える")
     if role == "definer" and not low.startswith("tests/"):
         deny(f"定義役が書けるのは tests/ の下だけ：{rel}")
-    if role == "auditor" and not (low.startswith(ATTACK) and len(low) > len(ATTACK)):
+    # 監査役の場所は大文字・小文字を区別する（Tests/Attack/ は外）
+    if role == "auditor" and not (rel.startswith(ATTACK) and len(rel) > len(ATTACK)):
         deny(f"監査役が書けるのは攻撃の台本の場所（{ATTACK}）の中だけ：{rel}")
 
 
@@ -107,7 +108,7 @@ def in_attack(target, dir_ok=False):
     parts = [x for x in t.split("/") if x not in ("", ".")]
     if ".." in parts:
         return False
-    rel = "/".join(parts).lower()
+    rel = "/".join(parts)   # 大文字・小文字は区別する（Tests/Attack/ は外）
     if rel.startswith(ATTACK) and len(rel) > len(ATTACK):
         return True
     return dir_ok and rel == ATTACK.rstrip("/")
