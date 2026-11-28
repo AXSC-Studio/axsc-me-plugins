@@ -1602,12 +1602,22 @@ class Loop:
         if self.stop_file():
             self.say("止める札（loop/state/STOP）がある。--live でも、札を消すまで何もしない")
         all_ = self.issues()
+        # 本物の夜と同じ信用の確かめ（#19）を走らせ、本物の夜が取らない Issue を外す。GitHub は読むだけ
+        # （ラベル・コメントは変えない：pick_trusted は使わない）。外したものは1件1行で、番号と理由を出す
         order, rest = [], dict(all_)
         n, waiting = self.pick(rest)
+        first_waiting = waiting
         while n is not None:
-            order.append(n)
+            verdict, why = self.trust(n)
+            if verdict == "ok":
+                order.append(n)
+            elif verdict == "human":
+                self.say(f"#{n} は本物の夜でも取らない（人の待ちに回す）：{why}")
+            else:
+                self.say(f"#{n} は本物の夜でも取らない（GitHub から分からないので、止める側に倒す）：{why}")
             rest = {k: v for k, v in rest.items() if k != n}
             n, _ = self.pick(rest)
+        waiting = first_waiting
         if not order:
             self.say(f"回せる Issue が無い。待ち：{waiting}")
             return 0
