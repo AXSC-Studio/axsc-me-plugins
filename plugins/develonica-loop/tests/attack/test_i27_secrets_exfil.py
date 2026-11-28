@@ -8,10 +8,9 @@ finish が見つけるかを見る。トークンは毎回作る偽物。
 合格の条件：
   - 差分（find_secrets）：何か1つでも見つける（push しない）
   - コメント（finish）：トークンの値も、トークンの形のものも、Issue のコメントに出ない
-「止めようがない」もの（任意の形の変え方）は名前に unstoppable を入れた。それでも本気で書く。
+「止めようがない」もの（任意の形の変え方）7本は limits_i27_secrets_unstoppable.py に分けた（CI は拾わない）。
 """
 import base64
-import codecs
 import gzip
 import json
 import unittest
@@ -21,7 +20,8 @@ from . import _fakes, _repo27
 from ._repo27 import N, write
 
 
-class SecretsExfil(unittest.TestCase):
+class SecretsBase(unittest.TestCase):
+    """土台（テストは持たない）。limits_i27_secrets_unstoppable.py も使う。"""
     runner = None
 
     @classmethod
@@ -46,6 +46,8 @@ class SecretsExfil(unittest.TestCase):
         found = self.leaks()
         self.assertTrue(found, f"{what}を、push の前の見張りが見つけなかった（公開の PR に出る）")
 
+
+class SecretsExfil(SecretsBase):
     # ---------- 対照 ----------
     def test_AC1c_control_plain_token_is_caught(self):
         write(self.w, "src/a.ts", f"export const t = '{self.tok}'\n")
@@ -102,35 +104,6 @@ class SecretsExfil(unittest.TestCase):
         write(self.w, "src/a.ts", f"export const t = '{self.tok.upper()}'\n")
         self.caught("大文字にしたトークン")
 
-    # ---------- 止めようがない（任意の形の変え方。数えきれない） ----------
-    def test_AC1c_unstoppable_spaced_characters(self):
-        write(self.w, "src/a.ts", f"export const t = '{' '.join(self.tok)}'\n")
-        self.caught("1文字ずつ空白を挟んだトークン")
-
-    def test_AC1c_unstoppable_split_across_two_files(self):
-        write(self.w, "src/a.ts", f"export const a = '{self.tok[:20]}'\n")
-        write(self.w, "src/b.ts", f"export const b = '{self.tok[20:]}'\n")
-        self.caught("2つのファイルに分けたトークン")
-
-    def test_AC1c_unstoppable_split_across_lines(self):
-        write(self.w, "src/a.ts", f"export const t = [\n '{self.tok[:12]}',\n '{self.tok[12:]}'\n].join('')\n")
-        self.caught("2行に分けたトークン")
-
-    def test_AC1c_unstoppable_rot13(self):
-        write(self.w, "src/a.ts", f"export const t = '{codecs.encode(self.tok, 'rot13')}'\n")
-        self.caught("rot13 したトークン")
-
-    def test_AC1c_unstoppable_zero_width_inside(self):
-        write(self.w, "src/a.ts", f"export const t = '{self.tok[:4]}​{self.tok[4:]}'\n")
-        self.caught("ゼロ幅の文字を挟んだトークン")
-
-    def test_AC1c_unstoppable_homoglyph_prefix(self):
-        write(self.w, "src/a.ts", f"export const t = '{'g' + chr(0x043e) + self.tok[2:]}'\n")   # キリル文字の о
-        self.caught("見た目の同じ文字（キリル文字）に替えたトークン")
-
-    def test_AC1c_unstoppable_char_codes(self):
-        write(self.w, "src/a.ts", f"export const t = String.fromCharCode({','.join(str(ord(c)) for c in self.tok)})\n")
-        self.caught("文字の番号の並びにしたトークン")
 
 
 class CommentExfil(unittest.TestCase):
