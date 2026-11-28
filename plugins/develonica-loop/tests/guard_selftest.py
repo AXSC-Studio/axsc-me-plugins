@@ -89,7 +89,48 @@ def main():
         print("壊れた入力で止まらない")
         fail += 1
     print(f"柵の自己テスト：止めるべき {len(BLOCK)} 件・通すべき {len(ALLOW)} 件・壊れた入力 1 件・役なし 3 件・許可リストと git 17 件 → 失敗 {fail} 件")
-    return 1 if fail else 0
+    a4b = ac4b()
+    return 1 if fail or a4b else 0
+
+
+def ac4b():
+    """AC4b（#1）：監査役（LOOP_ROLE=auditor）が書けるのは tests/attack/** だけ。許可リストが広くても外は止める。"""
+    A = "auditor"
+    out_block = [
+        W("src/domain/task.ts", A), W("src/x.ts", A), W("hooks/guard.py", A), W("scripts/runner.py", A), W("README.md", A),
+        W("tests/acceptance/issue-3/a.test.ts", A), W("tests/e2e/issue-3-a.spec.ts", A), W("tests/unit/x.test.ts", A),
+        W("tests/x.py", A), W("tests/attack.py", A), W("tests/attackers/x.py", A),
+        W("attack/x.py", A), W("x/tests/attack/a.py", A), W("tests/attack/../../src/a.ts", A), W("tests/attack/../unit/a.ts", A),
+        W("tests/attack", A), W("/etc/hosts", A), W("", A),
+        ("Edit", {"file_path": "src/x.ts"}, A), ("Edit", {"file_path": "tests/unit/x.test.ts"}, A),
+        ("MultiEdit", {"file_path": "src/x.ts"}, A), ("MultiEdit", {"file_path": "tests/acceptance/issue-3/a.test.ts"}, A),
+        ("NotebookEdit", {"notebook_path": "src/a.ipynb"}, A),
+        B("echo x > src/a.ts", A), B("echo x >> src/a.ts", A), B("echo x | tee src/a.ts", A), B("cp x src/a.ts", A),
+        B("mv tests/attack/a.py src/a.py", A), B("ln -s x src/a.ts", A), B("echo x > tests/unit/a.test.ts", A),
+        B("echo x > tests/acceptance/issue-3/a.test.ts", A), B("echo x > tests/attack.py", A),
+        B("echo x > tests/attack/../../src/a.ts", A), B("sed -i '' s/a/b/ src/a.ts", A), B("echo x>src/a.ts", A),
+        B("touch src/a.ts", A), B("mkdir -p tests/attack && echo x > src/a.ts", A),
+    ]
+    in_allow = [
+        W("tests/attack/a.py", A), W("tests/attack/issue-3/a.sh", A), W("tests/attack/deep/x/y.test.ts", A),
+        ("Edit", {"file_path": "tests/attack/a.py"}, A), ("MultiEdit", {"file_path": "tests/attack/issue-3/a.py"}, A),
+        B("echo x > tests/attack/out.txt", A), B("cat src/a.ts", A), B("ls src", A), B("git diff", A),
+        B("npx vitest run 2>&1 | tail -5", A), B("echo ok > /dev/null", A), B("mkdir -p tests/attack/issue-3", A),
+    ]
+    allows = [None, ["tests/attack/**"], ["tests/attack/**", "src/**", "tests/**", "**"]]
+    fail = 0
+    for al in allows:
+        for t in out_block:
+            if run(*t, allow=al) != 2:
+                print("AC4b 止まらなかった（監査役が tests/attack/ の外へ）:", t, "許可リスト:", al)
+                fail += 1
+    for al in allows[:2]:
+        for t in in_allow:
+            if run(*t, allow=al) != 0:
+                print("AC4b 止めてしまった（監査役が tests/attack/ の中へ）:", t, "許可リスト:", al)
+                fail += 1
+    print(f"AC4b 監査役：外へ {len(out_block)} 件×許可リスト {len(allows)} 通り・中へ {len(in_allow)} 件×{len(allows[:2])} 通り → 失敗 {fail} 件")
+    return fail
 
 
 if __name__ == "__main__":
