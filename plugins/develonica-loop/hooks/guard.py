@@ -72,16 +72,37 @@ def allow_list():
     return [p for p in pats if isinstance(p, str)] if isinstance(pats, list) else None
 
 
+def glob_regex(pattern):
+    """許可の場所を正規表現にする（scripts/runner.py の glob_regex と同じ形。hook は runner を import しない）。
+    `*`・`?` は `/` をまたがない。またぐのは `**` だけ（`a/**` は a/ の下の全部、`a/**/b` は a/b・a/x/b・a/x/y/b）。
+    大文字と小文字は区別する。"""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
 def allowed(rel):
-    """ランナーが渡す LOOP_ALLOW（この役が書いてよい場所の一覧。アプリのフォルダからの相対）に入るか。"""
-    import fnmatch
+    """ランナーが渡す LOOP_ALLOW（この役が書いてよい場所の一覧。アプリのフォルダからの相対）に入るか。
+    合わせ方はランナーと同じ（`*` は `/` をまたがない）。"""
     pats = allow_list()
     if pats is None:
         return None
-    for p in pats:
-        if (p.endswith("/**") and rel.startswith(p[:-2])) or fnmatch.fnmatchcase(rel, p):
-            return True
-    return False
+    return any(glob_regex(p).match(rel) for p in pats)
 
 
 def check_path(rel, role, dir_ok=False):
