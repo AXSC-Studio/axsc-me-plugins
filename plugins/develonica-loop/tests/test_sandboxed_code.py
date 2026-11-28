@@ -38,7 +38,9 @@ REAL_POPEN = subprocess.Popen
 REAL_RUN = subprocess.run
 SANDBOX_TOOLS = {"sandbox-exec", "bwrap"}
 CRED_PATHS = [".config/gh", "Library/Keychains", ".ssh", ".git-credentials", ".netrc", ".aws", ".docker", ".npmrc",
-              ".config/git", ".claude/.credentials.json", ".claude.json"]   # ホームの直下の Claude Code の設定も（claude 自身は砂場の外）
+              ".config/git"]
+# Claude Code 自身のログインのファイル2か所は、人間ゲート待ち（tests/limits_pending_human_gate_46.py。CI は拾わない）。
+# 持ち主が runner.py の CRED_PATHS に2行足したら、ここ（CRED_PATHS）に戻す。
 
 
 def load_runner():

@@ -19,4 +19,11 @@ description: Set up a repository so develonica-loop can run its Issues unattende
    - `gh api repos/OWNER/REPO/rules/branches/main` に `pull_request` と `required_status_checks` が出る
    - `python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/runner.py --repo . --dry-run` が次の Issue を言う
 
-ruleset が無い main では、ランナーは merge しません（緑の PR を `loop:human` に積むだけ）。
+ランナーが merge するのは、main の ruleset が PR 必須・必須チェックあり・承認の数が0で、かつ `loop/config.json` の `merge.auto` が `true` のときだけです。初期設定は `false` です。どちらかが欠けていれば、ランナーは機械の判定を通った PR を作って `loop:human` に積むところまでで、必須チェックは待ちません。必須チェックが緑になったら、人が merge します。
+
+## Must not┊ダメ
+- NG: ruleset（PR 必須・必須チェック）で守られていない main に、ランナーが merge する — enforced: runner scripts/runner.py
+- NG: ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える — enforced: runner scripts/runner.py
+
+## Declared, not enforced yet┊宣言だけ（まだ強制していない）
+- AI が、人の明示の許可なしに main へ ruleset を入れる（`gh api repos/OWNER/REPO/rulesets`）。hook は `gh api` の書き込みを止めるが、ランナーが起こした役（`LOOP_ROLE` がある）にしか効かず、対話のセッションでは止まらない

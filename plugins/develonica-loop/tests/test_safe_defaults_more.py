@@ -42,6 +42,14 @@ def load_runner():
     return mod
 
 
+def is_graphql_read(a):
+    """gh api graphql の読むだけの問い合わせ（mutation でない）。#19 の信用の確かめが使う。"""
+    if len(a) < 3 or a[1] != "api" or a[2] != "graphql":
+        return False
+    q = " ".join(x for x in a if x.startswith("query="))
+    return bool(q) and not __import__("re").search(r"\bmutation\b", q)
+
+
 def is_side_effect(args):
     a = [str(x) for x in args]
     if not a:
@@ -57,7 +65,7 @@ def is_side_effect(args):
             return True
         if len(a) > 1 and a[1] in ("label", "release", "secret", "variable", "repo", "workflow"):
             return True
-        if len(a) > 1 and a[1] == "api" and re.search(r"(-X|--method)\s*(POST|PUT|PATCH|DELETE)|\s-f\s|\s-F\s|--field|--input",
+        if len(a) > 1 and a[1] == "api" and not is_graphql_read(a) and re.search(r"(-X|--method)\s*(POST|PUT|PATCH|DELETE)|\s-f\s|\s-F\s|--field|--input",
                                                        " ".join(a)):
             return True
     return False
@@ -188,6 +196,14 @@ class FakeWorld:
             if "--add-label" in a and a[a.index("--add-label") + 1] == "loop:running":
                 self.current = int(a[2])
             return self._ok("")
+        if a[:2] == ["api", "graphql"]:
+            # #19 の信用の確かめ：書き込み権のある人（owner）が立て、owner が loop:ready を付けた。そのあと本文も題も変わっていない
+            return self._ok(json.dumps({"data": {"repository": {"issue": {
+                "author": {"login": "owner"}, "createdAt": "2026-11-01T00:00:00Z", "lastEditedAt": None,
+                "timelineItems": {"nodes": [{"__typename": "LabeledEvent", "createdAt": "2026-11-02T00:00:00Z",
+                                             "actor": {"login": "owner"}, "label": {"name": "loop:ready"}}]}}}}}))
+        if a[:1] == ["api"] and "/collaborators/" in " ".join(a) and " ".join(a).rstrip().endswith("/permission"):
+            return self._ok(json.dumps({"permission": "admin", "role_name": "admin"}))
         if a[:1] == ["api"] and "rules/branches" in " ".join(a):
             if not self.protected:
                 return self._ok("[]")
