@@ -17,6 +17,12 @@ def main():
     print(f"Issue：{len(last)} 件　達成 {c['achieved']}・人の待ち {c['gate']}・隔離 {c['isolated']}・やり直し中 {c['retry']}")
     print(f"試行：{len(runs)} 回　役の呼び出し：{len(roles)} 回　AI の時間：{sum(r.get('minutes',0) for r in roles):.0f} 分　API 換算の目安：${sum(r.get('usd',0) for r in roles):.2f}（サブスクなら追加の支払いは無い）")
     print(f"北極星（この7日、人の介入0で達成）：{ns}")
+    # 砂場（#84）：役の呼び出しは roles.jsonl の sandbox、包んだ命令は trace.jsonl の kind=sandboxed で数える
+    trace = rows(s / "trace.jsonl")
+    role_in = sum(1 for r in roles if r.get("sandbox") == "claude-code" and r.get("failIfUnavailable") is True)
+    role_out = len(roles) - role_in
+    wrapped = sum(1 for t in trace if t.get("kind") == "sandboxed" and t.get("tool") in ("sandbox-exec", "bwrap"))
+    print(f"砂場：役の呼び出し {role_in} 回・包んだ命令 {wrapped} 回が砂場の中で動いた。砂場の外で動いたもの {role_out} 回")
     why = collections.Counter(f["cause"] for f in fails)
     if why:
         print("止まった理由：")
