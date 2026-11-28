@@ -12,9 +12,10 @@ AC6（止めているコードを壊すとテストが落ちる）は、オー�
 - test_ACn_* （本物）：plugin の本物のファイルを数える
 - test_ACn_checker_* （物差しの自己テスト）：わざと壊した見本を、同じ数え方が不合格にできるかを確かめる
 """
-import ast
+import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -106,22 +107,63 @@ def ng_key(line):
     return (m.group(1), f"{m.group(2)} {m.group(3)}") if m else None
 
 
-def defined_tests(path):
-    """そのファイルにある関数の名前（`name` と `Class::name` の両方）。"""
+# 表の Test の名前は、unittest の読み込みで確かめる（ファイルの文字では探さない）。
+# setattr で名前を組み立てて作るテスト（tests/attack/ の攻撃のテストなど）も、本当にあるテストとして数える。
+# CI の discover と同じく tests/ を根にして（tests/attack/ はパッケージ）、別の python で読み込む
+# （走っているテストの sys.modules と混ざらない）。読み込みで失敗したら、そのファイルの名前は1つも無い。
+LOADER = r"""
+import importlib, inspect, json, sys, unittest
+root, name = sys.argv[1], sys.argv[2]
+sys.path.insert(0, root)
+out = {"error": None, "tests": [], "functions": []}
+try:
+    mod = importlib.import_module(name)
+    suite = unittest.TestLoader().loadTestsFromModule(mod)
+    def walk(x):
+        for t in x:
+            if isinstance(t, unittest.TestSuite):
+                walk(t)
+            elif type(t).__module__.startswith("unittest.") or "_FailedTest" in type(t).__name__:
+                out["error"] = f"読み込めないテスト：{t.id()}"
+            else:
+                out["tests"].append(t.id())
+    walk(suite)
+    out["functions"] = [k for k, v in vars(mod).items() if inspect.isfunction(v) and v.__module__ == mod.__name__]
+except BaseException as e:
+    out["error"] = f"{type(e).__name__}: {str(e)[:200]}"
+print(json.dumps(out))
+"""
+_LOADED = {}
+
+
+def load_names(root, rel):
+    """(名前の集合, 読み込みの失敗)。名前は `test_x` と `Class::test_x` の両方。
+    tests/guard_selftest.py は unittest ではない台本なので、そのモジュールで定義された関数の名前で数える。"""
+    root = Path(root).resolve()
     try:
-        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    except (OSError, SyntaxError):
-        return set()
-    names = set()
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.ClassDef):
-            for sub in node.body:
-                if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    names.add(sub.name)
-                    names.add(f"{node.name}::{sub.name}")
-    return names
+        st = (root / rel).stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    key = (str(root), rel, stamp)   # 中身が変われば読み直す
+    if key not in _LOADED:
+        mod = rel[len("tests/"):-len(".py")].replace("/", ".")
+        try:
+            r = subprocess.run([sys.executable, "-c", LOADER, str(root / "tests"), mod], capture_output=True, text=True,
+                               timeout=120, cwd=str(root / "tests"))
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        except Exception as e:   # noqa: BLE001
+            out = {"error": f"読み込みを確かめられない：{type(e).__name__}", "tests": [], "functions": []}
+        names = set()
+        for tid in out["tests"]:
+            parts = tid.split(".")
+            if len(parts) >= 2:
+                names.add(parts[-1])
+                names.add(f"{parts[-2]}::{parts[-1]}")
+        if rel == "tests/guard_selftest.py":
+            names |= set(out["functions"])
+        _LOADED[key] = (names, out["error"])
+    return _LOADED[key]
 
 
 def frontmatter_tools(path):
@@ -184,8 +226,12 @@ def problems_ac1(root):
                 out.append(f"Test のファイルが tests/test_*.py・tests/guard_selftest.py・tests/attack/test_*.py のどれでもない：{f}")
             elif not (root / f).is_file():
                 out.append(f"Test のファイルが無い：{f}")
-            elif name not in defined_tests(root / f):
-                out.append(f"Test のテストが {f} に無い：{name}")
+            else:
+                names, err = load_names(root, f)
+                if err:
+                    out.append(f"Test のファイル {f} を unittest で読み込めない：{err}")
+                elif name not in names:
+                    out.append(f"Test のテストが {f} に無い（unittest の読み込みで見つからない）：{name}")
     return out
 
 
@@ -305,7 +351,7 @@ PAM = ("---\nname: pam\ndescription: d\ntools: Read, Grep\n---\n## May / Must no
        "- NG: ファイルを書く（Write・Edit を持たない） — enforced: tools agents/pam.md\n"
        "- NG: 順番を決める — enforced: runner scripts/runner.py\n")
 TESTS = ("import unittest\n\nclass A(unittest.TestCase):\n    def test_AC1_x(self):\n        pass\n\n"
-         "def test_free():\n    pass\n")
+         "class B(unittest.TestCase):\n    def test_free(self):\n        pass\n")
 GOOD_TABLE = (
     "# Promises┊約束\n\n"
     "| Promise | Enforced at | Test |\n|---|---|---|\n"
@@ -387,6 +433,46 @@ class Checker(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", f"| {cell} |", 1))
                 self.assertEqual(problems_ac1(self.root), [])
+
+    def test_AC1_checker_accepts_tests_built_with_setattr_and_relative_import(self):
+        """名前を組み立てて setattr で作るテスト・相対の import を使う攻撃のテストも、unittest が読めば指せる。"""
+        self.put("tests/attack/__init__.py", "")
+        self.put("tests/attack/_helper.py", "CASES = ['a', 'b']\n")
+        self.put("tests/attack/test_built.py",
+                 "import unittest\nfrom . import _helper\n\nclass Built(unittest.TestCase):\n    pass\n\n"
+                 "for _c in _helper.CASES:\n    setattr(Built, f'test_case_{_c}', lambda self: None)\n")
+        for cell in ("tests/attack/test_built.py::test_case_a", "tests/attack/test_built.py::Built::test_case_b"):
+            with self.subTest(cell=cell):
+                self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", f"| {cell} |", 1))
+                self.assertEqual(problems_ac1(self.root), [])
+        self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", "| tests/attack/test_built.py::test_case_c |", 1))
+        self.assertNotEqual(problems_ac1(self.root), [], "組み立てられていない名前を通した")
+
+    def test_AC1_checker_rejects_names_unittest_does_not_run(self):
+        """ファイルの中に文字はあっても、unittest がテストとして走らせない名前は指せない。"""
+        self.put("tests/test_y.py", "import unittest\n\ndef test_free_function():\n    pass\n\n"
+                                    "class A(unittest.TestCase):\n    def helper(self):\n        pass\n\n"
+                                    "    def test_real(self):\n        pass\n\n"
+                                    "class NotATest:\n    def test_in_plain_class(self):\n        pass\n")
+        for name in ("test_free_function", "A::helper", "helper", "NotATest::test_in_plain_class", "test_in_plain_class"):
+            with self.subTest(name=name):
+                self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", f"| tests/test_y.py::{name} |", 1))
+                self.assertNotEqual(problems_ac1(self.root), [], f"unittest が走らせない {name} を通した")
+        self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", "| tests/test_y.py::A::test_real |", 1))
+        self.assertEqual(problems_ac1(self.root), [])
+
+    def test_AC1_checker_rejects_files_that_do_not_load(self):
+        for name, text in (("import error", "import unittest\nimport no_such_module_xyz\n\nclass A(unittest.TestCase):\n"
+                                            "    def test_AC1_x(self):\n        pass\n"),
+                           ("syntax error", "import unittest\nclass A(unittest.TestCase):\n    def test_AC1_x(self):\n"
+                                            "        pass\n    def (\n"),
+                           ("error at import", "import unittest\nraise RuntimeError('boom')\n\nclass A(unittest.TestCase):\n"
+                                               "    def test_AC1_x(self):\n        pass\n")):
+            with self.subTest(case=name):
+                self.setUp()
+                self.put("tests/test_x.py", text)
+                probs = problems_ac1(self.root)
+                self.assertTrue(any("読み込めない" in p for p in probs), probs)
 
     # AC2
     def test_AC2_checker_NG_line_without_row(self):
