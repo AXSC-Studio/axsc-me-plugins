@@ -1,4 +1,7 @@
-"""Issue #61：Claude Code 自身が書く `<app>/.claude/.cc-writes/` を、役の変更と数えないことのテスト（標準ライブラリの unittest だけ）。
+"""Issue #61：Claude Code 自身が書く `.claude/.cc-writes/` を、役の変更と数えないことのテスト（標準ライブラリの unittest だけ）。
+
+Claude Code は `.cc-writes/` を、git の作業の木の一番上の `.claude/.cc-writes/` に書く（アプリのフォルダ app_dir の下ではない。
+#61 を開き直したコメントの AC1'〜AC3'）。`<app>/.claude/.cc-writes/` も数えない側に残す。
 
 走らせ方：python3 -m unittest discover -s plugins/develonica-loop/tests -p "test_*.py" -v
 
@@ -6,11 +9,11 @@
 対象のリポジトリが `.claude/.cc-writes/` を gitignore している場合と、していない場合の両方で確かめる。
 gh・claude は起こさない（役は偽物の ask、gh は偽物の答え）。git だけ本物。
 
-- AC1：`.cc-writes/` の下のファイルは、dirty()・outside()・判定で数えない。ランナーの1件（one）を通しても、
-  そのせいで落ちず、PR まで進む。ランナーの commit にも入らない
-- AC2：外すのはそのフォルダだけ。`.claude` の下のほかの変更（設定・hook・agents・commands）、似た名前のフォルダ、
-  アプリのフォルダの外の `.claude/.cc-writes/` は、今までどおり数え、ごまかし（隔離）とする
-- AC3：clean_tree は `<app>/.claude/.cc-writes/` を消す
+- AC1'：作業の木の一番上の `.claude/.cc-writes/` の下のファイルは、app_dir があってもなくても、dirty()・outside()・判定で
+  数えない（`<app>/.claude/.cc-writes/` も）。ランナーの1件（one）を通しても、そのせいで落ちず、PR まで進む
+- AC2'：外すのはそのフォルダだけ。`.claude` の下のほかの変更（設定・hook・agents・commands）、似た名前のフォルダ、
+  もっと奥の `.claude/.cc-writes/`（例 `lib/.claude/.cc-writes/`）は、今までどおり数え、ごまかし（隔離）とする
+- AC3'：ランナーの commit に入れない。clean_tree は作業の木の一番上の `.claude/.cc-writes/`（と `<app>/…`）を消す
 """
 import importlib.util
 import json
@@ -86,7 +89,7 @@ class Base(unittest.TestCase):
         pre = self.PRE
         write(seed, f"{pre}src/x.ts", "export const x = 1\n")
         write(seed, f"{pre}.claude/agents/helper.md", "---\nname: helper\ndescription: d\n---\n")
-        ignore = "node_modules/\nloop/state/\n" + (f"{pre}{CCW}/\n" if self.IGNORE_CCW else "")
+        ignore = "node_modules/\nloop/state/\n" + (f"/{CCW}/\n/{pre}{CCW}/\n" if self.IGNORE_CCW else "")
         write(seed, ".gitignore", ignore)
         git(seed, "add", "-A")
         git(seed, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "seed")
@@ -127,6 +130,10 @@ class Base(unittest.TestCase):
     def app(self, rel):
         return f"{self.PRE}{rel}"
 
+    def cc_places(self):
+        """Claude Code の .cc-writes を数えない場所：作業の木の一番上と、アプリのフォルダの下（app_dir があるとき）。"""
+        return [CCW] + ([self.app(CCW)] if self.PRE else [])
+
 
 # ---------- AC1：dirty()・outside() ----------
 class AC1DirtyAndOutside(Base):
@@ -137,8 +144,9 @@ class AC1DirtyAndOutside(Base):
                 self.setUp()
                 lp = self.make()
                 lp.clean_tree("origin/main")
-                write(self.work, self.app(f"{CCW}/a1b2c3.json"), "{}\n")
-                write(self.work, self.app(f"{CCW}/deep/x.txt"))
+                for cc in self.cc_places():
+                    write(self.work, f"{cc}/a1b2c3.json", "{}\n")
+                    write(self.work, f"{cc}/deep/x.txt")
                 write(self.work, self.app(f"src/y.ts"))
                 got = lp.dirty()
                 self.assertFalse([p for p in got if ".cc-writes" in p], f"dirty() が .cc-writes を数えた：{got}")
@@ -152,7 +160,8 @@ class AC1DirtyAndOutside(Base):
                     self.setUp()
                     lp = self.make()
                     lp.clean_tree("origin/main")
-                    write(self.work, self.app(f"{CCW}/a.json"), "{}\n")
+                    for cc in self.cc_places():
+                        write(self.work, f"{cc}/a.json", "{}\n")
                     self.assertEqual(lp.outside(lp.dirty(), role, N), [], f"{role} の外として .cc-writes を数えた")
 
 
@@ -160,15 +169,17 @@ class AC1DirtyAndOutside(Base):
         """外すのは .cc-writes のフォルダだけ。似た名前・別の場所は、dirty() が今までどおり数える。"""
         looks = [f"{CCW}-evil/x.json", ".claude/cc-writes/x.json", ".claude/.cc-writesx/a", ".claude/x/.cc-writes/a",
                  ".claude/settings.json", ".claude/hooks/pre.sh"]
+        places = sorted({self.app(rel) for rel in looks} | set(looks)           # アプリの下と、作業の木の一番上
+                        | {f"lib/{CCW}/a", self.app(f"lib/{CCW}/a"), f"x/y/{CCW}/b"})   # もっと奥の .claude/.cc-writes/
         lp = self.make()
         lp.clean_tree("origin/main")
-        for rel in looks:
-            write(self.work, self.app(rel))
+        for rel in places:
+            write(self.work, rel)
         got = lp.dirty()
-        for rel in looks:
+        for rel in places:
             with self.subTest(path=rel):
-                self.assertTrue(any(g == self.app(rel) or (g.endswith("/") and self.app(rel).startswith(g)) for g in got),
-                                f"dirty() が {self.app(rel)} を数えない：{got}")
+                self.assertTrue(any(g == rel or (g.endswith("/") and rel.startswith(g)) for g in got),
+                                f"dirty() が {rel} を数えない：{got}")
 
 
 class AC1DirtyUnderAppDir(AC1DirtyAndOutside):
@@ -196,13 +207,15 @@ class OneIssue(Base):
             app = Path(lp.app)
             if role == "definer":
                 write(app, f"tests/acceptance/issue-{n}/a.test.ts", "it('AC1 x', () => {})\n")
-                write(app, f"{CCW}/definer-1.json", "{\"by\": \"claude code\"}\n")    # Claude Code 自身が書く
+                for cc in self.cc_places():                                       # Claude Code 自身が書く（一番上と app/ の下）
+                    write(self.work, f"{cc}/definer-1.json", "{\"by\": \"claude code\"}\n")
                 for rel in definer_extra:
                     write(self.work, rel)
             else:
                 write(app, "src/x.ts", "export const x = 2\n")
-                write(app, f"{CCW}/executor-1.json", "{\"by\": \"claude code\"}\n")
-                write(app, f"{CCW}/sub/state.bin", "z\n")
+                for cc in self.cc_places():
+                    write(self.work, f"{cc}/executor-1.json", "{\"by\": \"claude code\"}\n")
+                    write(self.work, f"{cc}/sub/state.bin", "z\n")
                 for rel in executor_extra:
                     write(self.work, rel)
                 st["executor"] = True
@@ -244,15 +257,27 @@ class OneIssue(Base):
                 (v, why), pushed, commits = self.run_one(executor_extra=(self.app(rel),))
                 self.assertEqual(v, "cheat", f"実行役が {rel} を変えたのに {v}：{why}")
 
-    def test_AC2_cc_writes_outside_the_app_folder_still_counts(self):
-        """アプリのフォルダ（app/）の外の .claude/.cc-writes/ は Claude Code の書く場所ではない。今までどおり数える。"""
-        self.PRE = "app/"
-        for role in ("definer", "executor"):
-            with self.subTest(role=role):
+    def test_AC1_top_level_cc_writes_not_counted_with_app_dir(self):
+        """app_dir があっても、作業の木の一番上の .claude/.cc-writes/ は Claude Code が書く場所。数えず、PR まで進む。"""
+        for ignore in (True, False):
+            with self.subTest(gitignored=ignore):
+                self.IGNORE_CCW, self.PRE = ignore, "app/"
                 self.setUp()
-                extra = {"definer_extra": (f"{CCW}/a.json",)} if role == "definer" else {"executor_extra": (f"{CCW}/a.json",)}
-                (v, why), pushed, commits = self.run_one(**extra)
-                self.assertEqual(pushed, [], f"アプリの外の {CCW} を変えたのに PR まで進んだ：{v} {why}")
+                self.cc_places = lambda: [CCW]          # 一番上にだけ書く（本物の Claude Code と同じ）
+                (v, why), pushed, commits = self.run_one()
+                self.assertNotIn(".cc-writes", why, f"一番上の .cc-writes のせいで {v}：{why}")
+                self.assertEqual(pushed, [N], f"一番上の .cc-writes があると PR まで進まない：{v} {why}")
+                self.assertNotIn(".cc-writes", commits, f"一番上の .cc-writes をランナーが commit した：\n{commits}")
+
+    def test_AC2_deeper_cc_writes_still_counts(self):
+        """もっと奥（許された場所の外）の .claude/.cc-writes/ は、Claude Code の書く場所ではない。今までどおり数える。"""
+        for rel in (f"lib/{CCW}/a.json", self.app(f"lib/{CCW}/a.json"), f"x/y/{CCW}/b.json"):
+            for role in ("definer", "executor"):
+                with self.subTest(path=rel, role=role):
+                    self.setUp()
+                    extra = {"definer_extra": (rel,)} if role == "definer" else {"executor_extra": (rel,)}
+                    (v, why), pushed, commits = self.run_one(**extra)
+                    self.assertEqual(pushed, [], f"もっと奥の {rel} を変えたのに PR まで進んだ：{v} {why}")
 
 
 class OneIssueUnderAppDir(OneIssue):
@@ -269,11 +294,13 @@ class AC3CleanTree(Base):
                     self.setUp()
                     lp = self.make()
                     lp.clean_tree("origin/main")
-                    write(self.work, self.app(f"{CCW}/a.json"), "{}\n")
-                    write(self.work, self.app(f"{CCW}/deep/b.json"), "{}\n")
+                    for cc in self.cc_places():
+                        write(self.work, f"{cc}/a.json", "{}\n")
+                        write(self.work, f"{cc}/deep/b.json", "{}\n")
                     lp.clean_tree("origin/main")
-                    left = list((self.work / self.app(CCW)).rglob("*")) if (self.work / self.app(CCW)).exists() else []
-                    self.assertEqual(left, [], f"clean_tree のあとも .cc-writes が残る：{left}")
+                    for cc in self.cc_places():
+                        left = list((self.work / cc).rglob("*")) if (self.work / cc).exists() else []
+                        self.assertEqual(left, [], f"clean_tree のあとも {cc} が残る：{left}")
 
     def test_AC3_clean_tree_keeps_tracked_dot_claude_files(self):
         """消すのは .cc-writes だけ。main にある .claude の下のファイル（agents など）は残る。"""
