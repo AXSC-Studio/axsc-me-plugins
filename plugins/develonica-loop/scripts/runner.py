@@ -894,6 +894,8 @@ class Loop:
     CRED_REGEX = (r"/\.config/gh(/|$)", r"/Library/Keychains(/|$)", r"/\.ssh(/|$)", r"/\.git-credentials$", r"/\.netrc$",
                   r"/\.aws(/|$)", r"/\.docker(/|$)", r"/\.npmrc$", r"/\.config/git(/|$)")
 
+    CRED_FILES = (".git-credentials", ".netrc", ".npmrc")   # CRED_PATHS のうち、フォルダでなくファイルのもの
+
     def cred_paths(self):
         """資格情報の場所の、ふつうの形と本当の形（シンボリックリンクを解いた・/private 付き）。重なりは除く。"""
         home = os.path.expanduser("~")
@@ -1026,6 +1028,15 @@ class Loop:
         g = os.path.join(str(self.work), ".git")
         deny_write = list(dict.fromkeys(["/" + os.path.realpath(g), "/" + g]))
         st["sandbox"]["filesystem"] = {"denyRead": deny_read, "denyWrite": deny_write}
+        # 砂場は役の Bash にしかかからない。Read・Write・Edit などの道具は Claude Code の決まりで断る（#91）
+        tools = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
+        deny = []
+        for rel in self.CRED_PATHS:
+            bases = list(dict.fromkeys([f"~/{rel}", "/" + os.path.join(home, rel), "/" + os.path.realpath(os.path.join(home, rel))]))
+            for tool in tools:
+                for b in bases:
+                    deny.append(f"{tool}({b})" if rel in self.CRED_FILES else f"{tool}({b}/**)")
+        st.setdefault("permissions", {})["deny"] = list(dict.fromkeys(deny))
         return st
 
     def need_sandbox(self, role):

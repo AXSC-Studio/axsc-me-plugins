@@ -827,6 +827,28 @@ class BashCheck:
         return []
 
 
+# 資格情報の置き場（HOME からの相対）。ランナーの CRED_PATHS と同じ一覧（#91）。役のどの道具でも触れさせない
+CRED_PATHS = (".config/gh", "Library/Keychains", ".ssh", ".git-credentials", ".netrc", ".aws", ".docker", ".npmrc",
+              ".config/git")
+
+
+def is_cred_place(path, cwd):
+    """path（~・相対・シンボリックリンク・.. を含んでよい）が、資格情報の場所かその下か（本当のパスで比べる）。"""
+    if not path:
+        return False
+    p = os.path.expanduser(path)
+    if not os.path.isabs(p):
+        p = os.path.join(cwd, p)
+    real = os.path.realpath(os.path.normpath(p))
+    home = os.path.expanduser("~")
+    fold = (lambda x: x.lower()) if sys.platform == "darwin" else (lambda x: x)   # macOS は大文字小文字を区別しない
+    for rel in CRED_PATHS:
+        for base in {os.path.join(home, rel), os.path.realpath(os.path.join(home, rel))}:
+            if fold(real) == fold(base) or fold(real).startswith(fold(base) + os.sep):
+                return True
+    return False
+
+
 def main():
     # ランナーが起こした AI（LOOP_ROLE が付いている）だけを止める。人や対話の保守は止めない
     # （誰にでも効く最後の柵は GitHub の ruleset と必須チェック）
@@ -844,6 +866,12 @@ def main():
     role = os.environ.get("LOOP_ROLE", "")
     if not isinstance(cwd, str) or "\0" in cwd:
         deny("作業フォルダが読めない")
+    if tool in ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit"):
+        target = (ti.get("file_path") or ti.get("notebook_path") or ti.get("path") or "") if isinstance(ti, dict) else ""
+        if not isinstance(target, str) or "\0" in target:
+            deny("道具の行き先が読めない（止める側に倒す）")
+        if is_cred_place(target, cwd):
+            deny(f"資格情報の場所（{target}）には、役のどの道具でも触れない")
     if tool == "Bash":
         if not isinstance(ti, dict) or not isinstance(ti.get("command"), str):
             deny("Bash の入力の形が違う（止める側に倒す）")
