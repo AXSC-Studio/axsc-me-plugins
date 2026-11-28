@@ -29,3 +29,12 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 6. やめる：`launchctl bootout gui/$(id -u)/io.develonica.loop.<名前>`（一晩だけ休むなら `touch loop/state/STOP`）
 
 注意：Mac が眠っていると起きない。`sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00` で起こすか、電源につないでおく。起動口は `caffeinate -i` で回している間は眠らせない。
+
+## Must not┊ダメ
+- NG: 削除を含む変更を、人の承認なしに merge する — enforced: runner scripts/runner.py
+- NG: ごまかしの疑い（許された場所の外の変更・物差しの変更）を merge する — enforced: runner scripts/runner.py
+- NG: 止める札（`loop/state/STOP`）があるのに、次の Issue を始める — enforced: runner scripts/runner.py
+- NG: 使用量の上限に当たったことを理由に、全体を止める — enforced: runner scripts/runner.py
+
+## Declared, not enforced yet┊宣言だけ（まだ強制していない）
+- AI が `launchctl` を打つ（登録は人が行う）。hook は `launchctl` を止める決まりを持たず、ランナーが起こした役（`LOOP_ROLE` がある）にしか効かない

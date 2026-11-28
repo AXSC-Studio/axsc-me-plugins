@@ -9,3 +9,6 @@ description: Summarize what the develonica-loop runner did (achieved, isolated, 
 
 北極星は「人の介入 0 で達成に着いたループの数／週」。`loop/state/runs.jsonl` の `outcome=achieved` かつ `human_inputs=0` を数えます。
 隔離と人の待ちは、理由ごとに数え、同じ理由が2回あれば柵（hook か回帰テスト）を足す候補として挙げます。
+
+## Must not┊ダメ
+- NG: 達成していない回（人の待ち・隔離・やり直し）を北極星に数える — enforced: runner scripts/report.py
