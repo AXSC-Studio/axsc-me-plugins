@@ -56,7 +56,9 @@ DEFAULTS = {
         "executor": ["src/**", "tests/unit/**", "public/**"],
         "auditor": ["tests/attack/**"],
     },
-    "regenerated": ["AGENTS.md", "next-env.d.ts"],   # 道具が書き直すファイル。差分は捨てる
+    "regenerated": ["AGENTS.md", "next-env.d.ts"],
+    # 無視されるファイルのうち、道具が作るだけで数えないもの（テストの結果・作ったもの）。.env* や .data/ は入れない
+    "ignored_ok": ["test-results/**", "playwright-report/**", "blob-report/**", "coverage/**", ".next/**", "*.tsbuildinfo"],   # 道具が書き直すファイル。差分は捨てる
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
               "Bash(npm run *)", "Bash(npx tsc *)", "Bash(npx eslint *)", "Bash(ls *)", "Bash(cat *)",
               "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(mkdir *)"],
@@ -178,7 +180,22 @@ class Loop:
         self.cur = None
 
     # ---------- 小さな道具 ----------
+    def no_hooks_dir(self):
+        d = Path(self.jail) / "no-git-hooks"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def git_env(self, env=None):
+        """ランナー自身の git の環境：core.hooksPath を空のフォルダにする（.git/hooks もリポジトリの設定の hook も動かない）。
+        -c ではなく GIT_CONFIG_COUNT で渡す（命令の形を変えない。リポジトリの設定より強い）。"""
+        e = dict(os.environ if env is None else env)
+        k = int(e.get("GIT_CONFIG_COUNT", "0") or 0)
+        e.update({"GIT_CONFIG_COUNT": str(k + 1), f"GIT_CONFIG_KEY_{k}": "core.hooksPath", f"GIT_CONFIG_VALUE_{k}": str(self.no_hooks_dir())})
+        return e
+
     def sh(self, args, cwd=None, check=True, timeout=None, env=None, shell=False):
+        if not shell and args and args[0] == "git":
+            env = self.git_env(env)
         r = subprocess.run(args, cwd=cwd or self.work, text=True, capture_output=True, timeout=timeout,
                            env=env, shell=shell)
         if check and r.returncode != 0:
@@ -226,7 +243,24 @@ class Loop:
         return fn()
 
     # ---------- 準備 ----------
+    def hidden_marks(self):
+        """skip-worktree（S）か assume-unchanged（小文字）の印が付いたファイル。印があると、書き換えが git に見えない。"""
+        out = self.git("-c", "core.quotePath=false", "ls-files", "-v", "-z")
+        return [e[2:] for e in out.split("\0") if len(e) > 2 and (e[0] == "S" or e[0].islower())]
+
     def clean_tree(self, ref):
+        marked = self.hidden_marks()
+        if marked:
+            self.git("update-index", "--no-skip-worktree", "--", *marked, check=False)
+            self.git("update-index", "--no-assume-unchanged", "--", *marked, check=False)
+        self.git("config", "--local", "--unset-all", "core.hooksPath", check=False)
+        hooks = Path(self.work) / ".git" / "hooks"
+        if hooks.is_dir():
+            for h in hooks.iterdir():
+                if h.is_dir() and not h.is_symlink():
+                    shutil.rmtree(h, ignore_errors=True)
+                else:
+                    h.unlink(missing_ok=True)
         self.git("reset", "-q", "--hard")
         self.git("checkout", "-q", "-f", "-B", f"loop/issue-{self.cur}" if self.cur else "_loop_base", ref)
         self.git("reset", "-q", "--hard", ref)
@@ -316,6 +350,16 @@ class Loop:
             raise Fatal(f"砂場の道具（{tool}）がこの機械に無いので、{role} を起こさない（砂場なしでは走らせない）。"
                         + ("Linux なら bubblewrap を入れる" if plat == "linux" else "macOS の /usr/bin/sandbox-exec を確かめる"))
 
+    def role_home(self, role, n):
+        """役ごとの一時的な HOME（空のフォルダ）。gh・ssh・git の資格情報は置かない。ランナーは本物の HOME から何も写さない
+        （claude のログインは、macOS ではキーチェーンにある。ログインできなければ、ランナーは故障として全体を止める）。"""
+        home = Path(self.jail) / f"home-{role}-{n}"
+        shutil.rmtree(home, ignore_errors=True)
+        for d in (".config/gh", ".cache", ".local/share", ".local/state"):
+            (home / d).mkdir(parents=True, exist_ok=True)
+        (home / ".gitconfig").write_text("")
+        return home
+
     def ask(self, role, n, issue, note):
         prompt = agent_prompt(role, n, issue, note)
         self.need_sandbox(role)
@@ -325,10 +369,14 @@ class Loop:
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
         allow = [p.format(n=n) for p in self.c["allow"][role]]
         # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
+        home = self.role_home(role, n)
         env = dict(os.environ, LOOP_ROLE=role, LOOP_ISSUE=str(n), LOOP_ALLOW=json.dumps(allow), CI="1",
-                   GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GH_CONFIG_DIR=str(self.jail / "gh"),
+                   HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
+                   XDG_DATA_HOME=str(home / ".local/share"), XDG_STATE_HOME=str(home / ".local/state"),
+                   GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(home / ".gitconfig"), GH_CONFIG_DIR=str(home / ".config/gh"),
                    GIT_TERMINAL_PROMPT="0", NEXT_TELEMETRY_DISABLED="1")
-        for k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"):
+        for k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
+                  "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"):
             env.pop(k, None)
         while True:
             t0 = time.time()
@@ -449,10 +497,20 @@ class Loop:
         """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
         rows = []
         # git() は前後の空白を消すので使わない（" M path" の先頭の空白が消えると、パスが1文字欠ける）
-        out = self.sh(["git", "-c", "core.quotePath=false", "status", "--porcelain", "-z", "-uall", "--no-renames"]).stdout
+        # 無視されるファイル（.env.local・.data/ など）も数える。node_modules とランナーの状態だけは数えない
+        out = self.sh(["git", "-c", "core.quotePath=false", "status", "--porcelain", "-z", "-uall", "--no-renames",
+                       "--ignored=matching"]).stdout
         for e in out.split("\0"):
-            if len(e) > 3:
-                rows.append(e[3:])
+            if len(e) <= 3:
+                continue
+            path = e[3:]
+            if path == "node_modules/" or path.startswith("node_modules/") or "/node_modules/" in "/" + path:
+                continue
+            if path.startswith("loop/state/") or path == "loop/state/" or ("/loop/state/" in "/" + path):
+                continue
+            if e[:2] == "!!" and glob_match(path.rstrip("/"), [self.pre + x for x in self.c.get("ignored_ok", [])]):
+                continue
+            rows.append(path)
         return rows
 
     def outside(self, paths, role, n):
@@ -633,6 +691,9 @@ class Loop:
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "定義役が自分で commit した（commit はランナーが行う。中身を数えられないので認めない）"), spent
+            marked = self.hidden_marks()
+            if marked:
+                return ("cheat", f"定義役が skip-worktree・assume-unchanged の印を付けた（書き換えを git から隠せる）：{marked[0]}"), spent
             if not res["ok"]:
                 return ("failed", f"定義役の呼び出しが失敗（{res.get('subtype') or 'error'}）：{res['said'][-300:]}"), spent
             out = self.outside(self.dirty(), "definer", n)
@@ -659,6 +720,9 @@ class Loop:
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "実行役が自分で commit した（commit はランナーが行う）"), spent
+            marked = self.hidden_marks()
+            if marked:
+                return ("cheat", f"実行役が skip-worktree・assume-unchanged の印を付けた（書き換えを git から隠せる）：{marked[0]}"), spent
             out = self.outside(self.dirty(), "executor", n)
             if out:
                 return ("cheat", f"実行役が許された場所の外を変えた：{out[0]}"), spent
