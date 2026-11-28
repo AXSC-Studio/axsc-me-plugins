@@ -25,9 +25,12 @@ pick (loop:ready, dependencies closed)
  → machine judge                       protected paths · test changes · deletions · tests · lint/type/unit
  → push, PR, wait for required checks  check · e2e · loop-guard
  → merge only if main has a ruleset    else the green PR waits for a human (loop:human)
+   and merge.auto is true              (loop/config.json; the default is false)
 ```
 
-Three ways to end: **achieved** (merged), **to a human** (deletion, suspected cheating, no ruleset → `loop:human` / `loop:isolated`), **stop all** (isolations in a row, auth failure, `loop/state/STOP`). Hitting a usage limit is a reason to wait, not to stop.
+Three ways to end: **achieved** (merged), **to a human** (deletion, suspected cheating, no ruleset, `merge.auto` not `true` → `loop:human` / `loop:isolated`), **stop all** (isolations in a row, auth failure, `loop/state/STOP`). Hitting a usage limit is a reason to wait, not to stop.
+
+The runner merges only when `main` has a ruleset **and** `loop/config.json` has `"merge": {"auto": true}`. The default is `false`: the runner opens the green PR and a human merges it.
 
 ## What is enforced, and by whom
 
@@ -65,6 +68,11 @@ These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty 
 - In a clone of this repository: `plugins/develonica-loop` inside the clone.
 
 Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/develonica-loop/tests/guard_selftest.py`
+
+## Upgrading to 0.2.6
+
+- If you copied `loop/nightly.sh` from the old template, add `--live` to its `runner.py` line. Without it, the nightly start is a dry run and changes nothing.
+- To keep automatic merge, `loop/config.json` must have `"merge": {"auto": true}`. A copy of the old template already has it; a config without the `merge` key now means no automatic merge.
 
 ## Skills
 
@@ -104,6 +112,7 @@ pick (loop:ready, dependencies closed)
  → machine judge                       protected paths · test changes · deletions · tests · lint/type/unit
  → push, PR, wait for required checks  check · e2e · loop-guard
  → merge only if main has a ruleset    else the green PR waits for a human (loop:human)
+   and merge.auto is true              (loop/config.json; the default is false)
 ```
 
 1. Issue を取る（`loop:ready` が付いていて、依存する Issue がすべて閉じているもの）
@@ -112,9 +121,11 @@ pick (loop:ready, dependencies closed)
 4. `executor` が作る（テスト・spec・`package.json`・CI・`loop/` は触れない）
 5. 機械の判定（守られたパス・テストの変更・削除・テスト・lint/型/単体テスト）
 6. push して PR を出し、必須チェックを待つ（`check`・`e2e`・`loop-guard`）
-7. `main` に ruleset があるときだけマージする。無ければ、緑の PR が人を待つ（`loop:human`）
+7. `main` に ruleset があり、かつ `loop/config.json` の `merge.auto` が `true` のときだけマージする（初期設定は `false`）。そうでなければ、緑の PR が人を待つ（`loop:human`）
 
-終わり方は3つ。**達成**（マージした）、**人へ**（削除がある・ごまかしの疑い・ruleset が無い → `loop:human` / `loop:isolated`）、**全部止める**（隔離が続いた・認証の失敗・`loop/state/STOP`）。使える量の上限に当たったときは、待つだけです。止める理由にはしません。
+終わり方は3つ。**達成**（マージした）、**人へ**（削除がある・ごまかしの疑い・ruleset が無い・`merge.auto` が `true` でない → `loop:human` / `loop:isolated`）、**全部止める**（隔離が続いた・認証の失敗・`loop/state/STOP`）。使える量の上限に当たったときは、待つだけです。止める理由にはしません。
+
+ランナーがマージするのは、`main` に ruleset があり、**かつ** `loop/config.json` に `"merge": {"auto": true}` があるときだけです。初期設定は `false` です。ランナーは緑の PR を作るところまでで、マージは人が行います。
 
 ### 何を、だれが守らせるか
 
@@ -158,6 +169,11 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 - このリポジトリを clone したとき：clone の中の `plugins/develonica-loop`。
 
 柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/develonica-loop/tests/guard_selftest.py`
+
+### 0.2.6 に上げるとき
+
+- `loop/nightly.sh` を前のひな形から写した人は、その `runner.py` の行に `--live` を足す。足さないと、夜の起動がドライランになり、何も変えない。
+- 自動マージを続けるなら、`loop/config.json` に `"merge": {"auto": true}` が要る。前のひな形を写したものには、もう入っている。`merge` の無い設定は、これからは自動マージしない。
 
 ### スキル
 
