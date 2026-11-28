@@ -469,7 +469,9 @@ class Loop:
                 Path(pidfile).unlink()
             except OSError:
                 pass
-        if pid:
+        # 番号は、子のプロセスが exec の前（砂場の外）に、包みの中から書けない jail に書いたもの。それでも、
+        # ランナー自身のまとまり・1 以下の番号は決して止めない
+        if pid and pid > 1 and pid not in (os.getpid(), os.getpgrp()):
             try:
                 os.killpg(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError, OSError):
