@@ -12,8 +12,8 @@ description: Start, watch, stop, and resume the develonica-loop runner for a rep
 - 落ちても状態は `loop/state/state.json` に残る。同じ命令で続きから回る
 
 ## 終わり方は3つだけ
-- 達成：判定（機械）と必須チェックが緑で merge → `loop:done`
-- 人に上げる：削除を含む・ごまかしの疑い・ruleset が無い → `loop:human` か `loop:isolated`（理由は Issue のコメント）
+- 達成：判定（機械）と必須チェックが緑で、main に ruleset があり、かつ `loop/config.json` の `merge.auto` が `true` のときだけ merge → `loop:done`（初期設定は `false`。そのときは緑の PR を作って `loop:human` で人を待つ）
+- 人に上げる：削除を含む・ごまかしの疑い・ruleset が無い・`merge.auto` が `true` でない → `loop:human` か `loop:isolated`（理由は Issue のコメント）
 - 全体を止める：隔離が続く／認証などの故障／STOP の札。使用量の上限では止まらず、待って続ける
 
 ## 起こす仕組み（夜に毎晩・macOS の launchd）
