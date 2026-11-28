@@ -1189,9 +1189,10 @@ class Loop:
             if r.returncode != 0:
                 agg["tail"] += (r.stdout + r.stderr)[-1200:]
         if e2e:
-            out = self.jail / f"pw-{n}.json"
-            out.unlink(missing_ok=True)
-            r = self.sh(self.sandbox_argv(["npx", "playwright", "test", f"tests/e2e/issue-{n}-", "--reporter=json"]), check=False, timeout=1500,
+            box = self.new_box()   # vitest とは別の、命令ごとの箱
+            out = box / f"pw-{n}.json"   # 作るだけ許す（vitest と同じ）。残ったプロセスはあとから書き換えられない
+            r = self.sh(self.sandbox_argv(["npx", "playwright", "test", f"tests/e2e/issue-{n}-", "--reporter=json"],
+                                          result=out, box=box), check=False, timeout=1500,
                         cwd=self.app, env=self.safe_env({"PLAYWRIGHT_JSON_OUTPUT_NAME": str(out)}))
             try:
                 d = json.loads(out.read_text())
