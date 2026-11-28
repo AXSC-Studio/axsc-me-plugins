@@ -268,6 +268,23 @@ class Loop:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def attr_source(self):
+        """属性を読む木：origin の base の木（覚えておく）。分からなければ空（そのときは使わない）。"""
+        if "_attr_src" not in self.__dict__:
+            src = ""
+            try:
+                base = (self.__dict__.get("c") or {}).get("base", "main")
+                if (Path(self.work) / ".git").exists():
+                    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+                    r = subprocess.run(["git", "rev-parse", "--verify", "-q", f"origin/{base}^{{tree}}"], cwd=self.work,
+                                       text=True, capture_output=True, env=env, timeout=30)
+                    out = (r.stdout or "").strip() if r.returncode == 0 else ""
+                    src = out if re.fullmatch(r"[0-9a-f]{40,64}", out) else ""
+            except Exception:
+                src = ""
+            self._attr_src = src
+        return self._attr_src
+
     def git_safe_overrides(self):
         """ランナーの git に、リポジトリの設定より強い所（命令の場所）から渡す安全な設定。設定に書かれたコマンドを動かさない。"""
         return [
@@ -289,6 +306,9 @@ class Loop:
             e.pop(k, None)
         e["GIT_CONFIG_GLOBAL"] = os.devnull
         e["GIT_CONFIG_NOSYSTEM"] = "1"
+        src = self.attr_source()
+        if src:   # 属性（filter・diff など）は main の木から読む。役が作業の木や index に置いた .gitattributes は読まない
+            e["GIT_ATTR_SOURCE"] = src
         k = int(e.get("GIT_CONFIG_COUNT", "0") or 0)
         for key, val in self.git_safe_overrides():
             e[f"GIT_CONFIG_KEY_{k}"], e[f"GIT_CONFIG_VALUE_{k}"] = key, val
@@ -312,7 +332,10 @@ class Loop:
         for dp, dns, fns in os.walk(root):
             rel_dir = os.path.relpath(dp, root).replace(os.sep, "/")
             rel_dir = "" if rel_dir == "." else rel_dir + "/"
-            if any(rel_dir.startswith(x) for x in self.GIT_PRINT_SKIP if x.endswith("/")):
+            if any(rel_dir.startswith(x) for x in self.GIT_PRINT_SKIP if x.endswith("/")) and not rel_dir.startswith("objects/info/"):
+                if rel_dir == "objects/":
+                    dns[:] = [d for d in dns if d == "info"]   # objects/info/（alternates など）だけは見張る
+                    continue
                 dns[:] = []
                 continue
             for d in list(dns):
@@ -350,6 +373,28 @@ class Loop:
             elif data != b"\0unreadable":
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(data)
+
+    # ランナー自身の git が書いてよい所（これ以外が git の実行中に変わったら、役か残ったプロセスのしわざとみなす）
+    GIT_SELF_WRITES = ("HEAD", "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "packed-refs", "CHERRY_PICK_HEAD", "AUTO_MERGE",
+                       "MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "REVERT_HEAD")
+
+    def git_after(self, args):
+        """ランナー自身の git が終わったあと：git が自分で書く所（refs・HEAD など）だけが変わっていれば、新しい指紋にする。
+        設定・info・hooks など、ほかが変わっていたら（git の実行中に書かれた）、元に戻して止める。"""
+        before, now = self._gitprint, self.git_snapshot()
+        own_config = len(args) > 1 and args[1] == "config"
+        bad = []
+        for k in set(before) | set(now):
+            if before.get(k) == now.get(k):
+                continue
+            if k in self.GIT_SELF_WRITES or k.startswith(("refs/", "sequencer/")) or (own_config and k == "config"):
+                continue
+            bad.append(k)
+        if bad:
+            self.git_restore({k: v for k, v in before.items()}, now)
+            self._gitprint = None
+            raise GitTampered(f"ランナーの git が走っているあいだに .git の下が変わった（{', '.join(sorted(bad)[:5])}）。元に戻し、この Issue ではランナーの git を走らせない")
+        self._gitprint = now
 
     def git_guard(self):
         """ランナーが git を走らせる前に、.git の指紋を比べる。変わっていれば元に戻し、この Issue を止める。"""
@@ -398,7 +443,7 @@ class Loop:
                 except OSError:
                     pass
         if is_git and self.__dict__.get("_gitprint") is not None:
-            self._gitprint = self.git_snapshot()   # ランナー自身の git が変えた分（refs など）を新しい指紋にする
+            self.git_after(args)
         if check and r.returncode != 0:
             raise RuntimeError(f"命令が失敗: {args}\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
         return r
@@ -529,6 +574,7 @@ class Loop:
         return [e[2:] for e in out.split("\0") if len(e) > 2 and (e[0] == "S" or e[0].islower())]
 
     def clean_tree(self, ref):
+        self.__dict__.pop("_attr_src", None)   # main が進んだかもしれない：属性を読む木は取り直す
         marked = self.hidden_marks()
         if marked:
             self.git("update-index", "--no-skip-worktree", "--", *marked, check=False)
@@ -1099,8 +1145,14 @@ class Loop:
         return True, ""
 
     # ---------- 差分 ----------
+    def fresh_index(self):
+        """index を HEAD から作り直す（stat の覚えを捨てる）。役が index の stat を書き換えて、変更を git から隠せないように。
+        skip-worktree などの印は、その前に hidden_marks で見ておくこと（作り直すと消える）。"""
+        self.git("read-tree", "HEAD", check=False)
+
     def dirty(self):
         """まだ commit していない変更（追跡外も）を、リポジトリの根からのパスで返す。"""
+        self.fresh_index()
         rows = []
         # git() は前後の空白を消すので使わない（" M path" の先頭の空白が消えると、パスが1文字欠ける）
         # 無視されるファイル（.env.local・.data/ など）も数える。node_modules とランナーの状態だけは数えない
@@ -1128,6 +1180,7 @@ class Loop:
             self.git("checkout", "-q", "HEAD", "--", self.pre + f, check=False)
 
     def commit(self, msg):
+        self.fresh_index()
         self.git("add", "-A")
         if self.git("status", "--porcelain"):
             self.git("-c", "user.name=develonica-loop", "-c", "user.email=loop@develonica.local", "commit", "-qm", msg)
