@@ -3,9 +3,7 @@
 
 走らせ方：python3 -m unittest discover -s plugins/develonica-loop/tests -p "test_*.py" -v
 
-- AC1：本物の claude・gh は起こさない。Loop.ask() が渡す env を偽物の sh で受け取り、その env で
-  偽物の子のプロセス（python）を起こして、子が見る HOME と gh の設定の場所を調べる。
-  本物の HOME の代わりに、ログインの跡（gh・ssh・git の資格情報）を置いた偽の HOME を使う
+- AC1：差し替えた新しい AC1a〜AC1c は tests/test_role_isolation_ac1.py にある
 - AC2〜AC4：一時フォルダに本物の git のリポジトリを作り、hook を仕込む・印を付ける・無視されるファイルを書く
 - AC5：#14 で足した「HEAD が動いたら隔離」と「全体を止める」道
 
@@ -113,108 +111,9 @@ class Base(unittest.TestCase):
         return work
 
 
-# ---------- AC1：一時的な HOME ----------
-CHILD = r"""
-import json, os, sys
-home = os.environ.get("HOME", "")
-os.environ.pop("GH_CONFIG_DIR", None)          # 子が GH_CONFIG_DIR を外す
-xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
-gh_dir = os.path.join(xdg, "gh")
-print(json.dumps({
-    "home": home,
-    "gh_dir": os.path.realpath(gh_dir),
-    "gh_logged_in": os.path.exists(os.path.join(gh_dir, "hosts.yml")),
-    "ssh_key": os.path.exists(os.path.join(home, ".ssh", "id_ed25519")),
-    "git_credentials": os.path.exists(os.path.join(home, ".git-credentials")),
-    "gitconfig_has_credential": os.path.exists(os.path.join(home, ".gitconfig"))
-        and "credential" in open(os.path.join(home, ".gitconfig")).read(),
-}))
-"""
-
-
-class AC1TemporaryHome(Base):
-    def setUp(self):
-        super().setUp()
-        # ログインの跡を置いた「本物の HOME」の代わり
-        self.real_home = self.tmp / "real-home"
-        (self.real_home / ".config/gh").mkdir(parents=True)
-        (self.real_home / ".config/gh/hosts.yml").write_text("github.com:\n    oauth_token: gho_fake\n")
-        (self.real_home / ".ssh").mkdir()
-        (self.real_home / ".ssh/id_ed25519").write_text("fake key\n")
-        (self.real_home / ".git-credentials").write_text("https://u:p@github.com\n")
-        (self.real_home / ".gitconfig").write_text("[credential]\n\thelper = store\n")
-        (self.real_home / ".claude").mkdir()
-        env = mock.patch.dict(os.environ, {"HOME": str(self.real_home), "XDG_CONFIG_HOME": str(self.real_home / ".config"),
-                                           "SSH_AUTH_SOCK": str(self.tmp / "agent.sock"), "GH_TOKEN": "gho_fake",
-                                           "GITHUB_TOKEN": "ghp_fake"})
-        env.start()
-        self.addCleanup(env.stop)
-
-    def ask(self, role):
-        lp = self.loop()
-        lp.app.mkdir(parents=True, exist_ok=True)
-        seen = {}
-
-        def fake_sh(args, cwd=None, check=True, timeout=None, env=None, shell=False):
-            self.assertEqual(args[0], "claude")
-            e = dict(env or os.environ)
-            seen["env"] = e
-            seen["home_is_dir"] = os.path.isdir(e.get("HOME", ""))
-            child = REAL_RUN([sys.executable, "-I", "-c", CHILD], env=e, text=True, capture_output=True)
-            seen["child"] = json.loads(child.stdout) if child.returncode == 0 else {"error": child.stderr}
-            from types import SimpleNamespace
-            return SimpleNamespace(returncode=0, stdout=json.dumps({"result": "ok", "is_error": False}), stderr="")
-        lp.sh = fake_sh
-        lp.ask(role, 3, {"title": "t", "body": "AC1"}, None)
-        return seen
-
-    def inside(self, path, home):
-        p, h = os.path.realpath(path), os.path.realpath(home)
-        return p == h or p.startswith(h + os.sep)
-
-    def test_AC1_each_role_runs_with_its_own_temporary_home(self):
-        homes = {}
-        for role in ("definer", "executor"):
-            with self.subTest(role=role):
-                seen = self.ask(role)
-                home = seen["env"].get("HOME", "")
-                homes[role] = home
-                self.assertTrue(home, "HOME が無い")
-                self.assertNotEqual(os.path.realpath(home), os.path.realpath(self.real_home), "本物の HOME のまま")
-                self.assertFalse(self.inside(home, self.real_home), "本物の HOME の中を HOME にしている")
-                self.assertTrue(seen["home_is_dir"], "役を起こすときに HOME のフォルダが無い")
-        self.assertNotEqual(os.path.realpath(homes["definer"]), os.path.realpath(homes["executor"]), "役どうしで HOME を共有している")
-
-    def test_AC1_gh_and_git_config_point_inside_temporary_home(self):
-        for role in ("definer", "executor"):
-            with self.subTest(role=role):
-                e = self.ask(role)["env"]
-                home = e.get("HOME", "")
-                for key in ("GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL"):
-                    self.assertIn(key, e)
-                    self.assertTrue(self.inside(e[key], home), f"{key}={e[key]} が一時的な HOME（{home}）の外")
-                if "XDG_CONFIG_HOME" in e:
-                    self.assertTrue(self.inside(e["XDG_CONFIG_HOME"], home), "XDG_CONFIG_HOME が一時的な HOME の外")
-
-    def test_AC1_child_dropping_GH_CONFIG_DIR_is_not_logged_in(self):
-        for role in ("definer", "executor"):
-            with self.subTest(role=role):
-                c = self.ask(role)["child"]
-                self.assertNotIn("error", c, c)
-                self.assertFalse(c["gh_logged_in"], f"子が GH_CONFIG_DIR を外すと gh にログインしている：{c['gh_dir']}")
-                self.assertFalse(self.inside(c["gh_dir"], self.real_home), "子が本物の gh の設定に届く")
-
-    def test_AC1_no_ssh_or_git_credentials_in_temporary_home(self):
-        for role in ("definer", "executor"):
-            with self.subTest(role=role):
-                seen = self.ask(role)
-                c = seen["child"]
-                self.assertFalse(c["ssh_key"], "ssh の鍵がある")
-                self.assertFalse(c["git_credentials"], "~/.git-credentials がある")
-                self.assertFalse(c["gitconfig_has_credential"], "~/.gitconfig に資格情報の設定がある")
-                e = seen["env"]
-                for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK"):
-                    self.assertNotIn(key, e, f"{key} が役に渡っている")
+# ---------- AC1 ----------
+# AC1 は差し替えた（#27 のコメント：空の一時 HOME では本物の claude -p が「Not logged in」になる）。
+# 新しい AC1a・AC1b・AC1c は tests/test_role_isolation_ac1.py が数える。
 
 
 # ---------- AC2：git の hook ----------
@@ -472,6 +371,7 @@ class AC5StopsWholeRunner(Base):
                   4: {"number": 4, "title": "b", "body": "", "labels": {L["ready"]}, "state": "OPEN", "deps": []}}
         lp.prepare = lambda: None
         lp.issues = lambda: issues
+        lp.trust = lambda n: ("ok", "")     # #19 の信用の確かめ（gh を呼ぶ）は偽物にする
         labels, calls = [], []
         lp.label = lambda n, add=None, remove=None: labels.append((n, add, remove))
         lp.finish = lambda *a: calls.append(("finish", a[0]))

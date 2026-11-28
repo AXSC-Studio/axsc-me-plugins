@@ -400,7 +400,8 @@ class Loop:
     #   network：つながってよい相手を1つも許さない（allowedDomains も unix ソケットも空）。役のコマンドは GitHub に届かない
     SANDBOX_SETTINGS = {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
                                     "autoAllowBashIfSandboxed": False, "excludedCommands": [],
-                                    "network": {"allowedDomains": [], "allowUnixSockets": [], "allowAllUnixSockets": False}}}
+                                    "network": {"allowedDomains": [], "allowUnixSockets": [], "allowAllUnixSockets": False,
+                                                "allowLocalBinding": True}}}   # localhost の開発サーバー（Playwright）だけは立てられる
     SANDBOX_TOOL = {"darwin": "sandbox-exec", "linux": "bwrap"}   # Claude Code の砂場が使う OS の道具
 
     def need_sandbox(self, role):
@@ -458,7 +459,7 @@ class Loop:
             if st.startswith("A"):
                 w = hits(path)
                 if w:
-                    found.append((path, 0, w))
+                    found.append((None, 0, w))   # 名前そのものに秘密がある：名前は返さない（どこにも書かない）
         out = self.sh(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0", f"{base}...HEAD"]).stdout
         cur, line = None, 0
         for raw in out.splitlines():
@@ -473,7 +474,7 @@ class Loop:
             if raw.startswith("+") and not raw.startswith("+++"):
                 w = hits(raw[1:])
                 if w and cur:
-                    found.append((cur, line, w))
+                    found.append((None if hits(cur) else cur, line, w))
                 line += 1
         return found
 
@@ -857,7 +858,8 @@ class Loop:
         self.check_stop("push の前")
         leaks = self.find_secrets(f"origin/{self.c['base']}")
         if leaks:
-            where = "、".join(f"{f}:{ln}（{w}）" if ln else f"{f}（ファイルの名前・{w}）" for f, ln, w in leaks[:5])
+            where = "、".join((f"{f}:{ln}（{w}）" if ln else f"{f}（{w}）") if f else
+                              f"名前に秘密の形がある新しいファイル（名前は書かない・{w}）" for f, ln, w in leaks[:5])
             return ("cheat", f"push の前の見張り：差分に秘密の形のものがある。push しない：{where}"), spent
         pr = self.push_pr(n, issue, already)
         rec["pr"] = pr
