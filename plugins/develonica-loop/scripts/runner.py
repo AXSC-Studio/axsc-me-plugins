@@ -615,6 +615,7 @@ class Loop:
         return [e[2:] for e in out.split("\0") if len(e) > 2 and (e[0] == "S" or e[0].islower())]
 
     def clean_tree(self, ref):
+        self.drop_cc_writes()
         self.__dict__.pop("_attr_src", None)   # main が進んだかもしれない：属性を読む木は取り直す
         marked = self.hidden_marks()
         if marked:
@@ -1233,6 +1234,26 @@ class Loop:
         return True, ""
 
     # ---------- 差分 ----------
+    # Claude Code 自身が役のあいだに書くフォルダ（アプリのフォルダの直下の .claude の中）。役の変更とは数えない（#61）
+    CC_WRITES = ".claude/.cc-writes"
+
+    def cc_writes_rel(self):
+        return f"{self.pre}{self.CC_WRITES}"
+
+    def is_cc_writes(self, path):
+        """そのパスが、ちょうど <アプリ>/.claude/.cc-writes/ の下か（似た名前・アプリの外・ほかの .claude の下は違う）。"""
+        rel = self.cc_writes_rel()
+        p = str(path)
+        return p == rel or p == rel + "/" or p.startswith(rel + "/")
+
+    def drop_cc_writes(self):
+        """<アプリ>/.claude/.cc-writes/ を消す（ランナーの commit に入れない・次の試みに残さない）。"""
+        d = Path(self.work) / self.cc_writes_rel()
+        if d.is_symlink():
+            d.unlink()
+        elif d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+
     def fresh_index(self):
         """index を HEAD から作り直す（stat の覚えを捨てる）。役が index の stat を書き換えて、変更を git から隠せないように。
         skip-worktree などの印は、その前に hidden_marks で見ておくこと（作り直すと消える）。"""
@@ -1250,6 +1271,8 @@ class Loop:
             if len(e) <= 3:
                 continue
             path = e[3:]
+            if self.is_cc_writes(path):   # Claude Code 自身が書くもの（#61）
+                continue
             if path == "node_modules/" or path.startswith("node_modules/") or "/node_modules/" in "/" + path:
                 continue
             if path.startswith("loop/state/") or path == "loop/state/" or ("/loop/state/" in "/" + path):
@@ -1268,6 +1291,7 @@ class Loop:
             self.git("checkout", "-q", "HEAD", "--", self.pre + f, check=False)
 
     def commit(self, msg):
+        self.drop_cc_writes()   # Claude Code の中のファイルを PR に入れない
         self.fresh_index()
         self.git("add", "-A")
         if self.git("status", "--porcelain"):
