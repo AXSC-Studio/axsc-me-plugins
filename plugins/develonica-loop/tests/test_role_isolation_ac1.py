@@ -115,6 +115,7 @@ class AskEnv(Base):
         lp.jail.mkdir(exist_ok=True)
         lp.app = self.tmp / "app"
         lp.app.mkdir(exist_ok=True)
+        lp.work = lp.app      # 作業のフォルダ（ask の前後で .git を見る作りでも動くように）
         lp.repo = self.tmp / "repo"
         lp.state = lp.repo / "loop" / "state"
         lp.log = lambda *a, **k: None
@@ -234,6 +235,23 @@ LEAKS = {
 }
 
 
+SANDBOX_TOOLS = ("sandbox-exec", "bwrap")
+INNER_HEADS = ("npx", "npm", "pnpm", "yarn", "node", "sh", "bash")
+
+
+def unwrap_sandbox(args):
+    """ランナーが OS の砂場（sandbox-exec・bwrap）で包んだ命令から、中の命令を取り出す（#46）。包んでいなければそのまま。"""
+    if not isinstance(args, (list, tuple)) or not args or os.path.basename(str(args[0])) not in SANDBOX_TOOLS:
+        return args
+    for i in range(1, len(args)):
+        if os.path.basename(str(args[i])) in INNER_HEADS:
+            inner = [str(x) for x in args[i:]]
+            if os.path.basename(inner[0]) in ("sh", "bash") and len(inner) >= 3 and inner[1] == "-c":
+                return inner[2]          # shell の命令の文字（今までの shell=True と同じ扱い）
+            return inner
+    return args
+
+
 class World:
     """subprocess.run の代わり。git は本物（clone の行き先だけ一時フォルダの bare に差し替える）。gh・claude・npx は偽物。"""
 
@@ -246,6 +264,7 @@ class World:
         self.executor_done = False
 
     def __call__(self, args, cwd=None, text=None, capture_output=None, timeout=None, env=None, shell=False, **kw):
+        args = unwrap_sandbox(args)
         if shell or isinstance(args, str):
             self.calls.append(["<shell>", str(args)])
             return self.ok("")
