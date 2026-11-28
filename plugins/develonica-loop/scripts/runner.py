@@ -24,7 +24,10 @@ loop:human に積み、残りを回す。全体を止めるのは3つだけ：�
 止める権限はこのランナーと GitHub（ruleset・必須チェック）が持つ。プラグインの hook は1枚目の柵。
 役の指示は agents/ の人格から読む：definer ← agents/analy.md（アナリー）、executor ← agents/akito.md（アキト）。
 ランナーはコードで、人格ではない。
-テストや判定のコマンドは、git・gh の認証を見えなくした環境で走らせる（残る穴：OS の砂場は無い。README 参照）。
+役（claude）も、ランナーが走らせるリポジトリのコード（物差しのテスト・検査・依存の入れ直し）も、OS の砂場の中で走る
+（macOS は sandbox-exec、Linux は bwrap）。書けるのは作業のフォルダと命令ごとの箱だけ、.git には書けない、資格情報は読めない、
+つながりは localhost だけ。ランナー自身の git は砂場の外で、hook を動かさず、使う人の全体の設定も読まない。
+止めようがないものは tests/ の limits_*.py に記録してある（README の「まだのこと」）。
 """
 import argparse
 import datetime as dt
@@ -259,7 +262,9 @@ class Loop:
         self.st_file = self.state / "state.json"
         self.st = json.loads(self.st_file.read_text()) if self.st_file.exists() else {"issues": {}, "consecutive_isolated": 0}
         # 判定・テストのコマンドは、git と gh の認証が見えない環境で走らせる
-        self.jail = Path(tempfile.mkdtemp(prefix="loop-home-"))
+        # ランナーの一時フォルダは、対象のリポジトリの loop/state の下に作る（本物の $TMPDIR の下に置くと、
+        # $TMPDIR に書ける役の砂場から書けてしまう。作業のフォルダ（loop/state/work）の外なので、役からは書けない）
+        self.jail = Path(tempfile.mkdtemp(prefix="loop-home-", dir=str(self.state)))
         self.cur = None
 
     # ---------- 小さな道具 ----------
@@ -288,7 +293,7 @@ class Loop:
     def git_safe_overrides(self):
         """ランナーの git に、リポジトリの設定より強い所（命令の場所）から渡す安全な設定。設定に書かれたコマンドを動かさない。"""
         return [
-            ("core.hooksPath", str(self.no_hooks_dir())), ("core.fsmonitor", "false"), ("core.pager", "cat"),
+            ("core.hooksPath", os.devnull), ("core.fsmonitor", "false"), ("core.pager", "cat"),   # hook の場所は、だれも書けない /dev/null
             ("core.editor", "true"), ("core.sshCommand", "ssh"), ("core.askPass", ""), ("diff.external", ""),
             ("credential.helper", ""),                                   # リポジトリの資格情報の手伝いを消してから
             ("credential.helper", "!gh auth git-credential"),            # ランナーが決めたものだけを足す（push と fetch のため）
@@ -416,8 +421,12 @@ class Loop:
         session = not shell and bool(args) and os.path.basename(str(args[0])) in self.SESSION_HEADS
         extra = {}
         pidfile = None
+        tag = None
         if session:
             pidfile = Path(self.jail) / f"session-{os.getpid()}-{time.time_ns()}.pid"
+            tag = secrets.token_hex(12)   # この回だけの印。まとまりから逃げたプロセスも、環境のこの印で見つける
+            env = dict(os.environ if env is None else env)
+            env["LOOP_SESSION_TAG"] = tag
 
             def mark(pf=str(pidfile)):   # 子のプロセスの中（exec の前）：自分の番号＝新しいプロセスのまとまりの番号を残す
                 with open(pf, "w") as f:
@@ -434,7 +443,7 @@ class Loop:
                     r = subprocess.run(args, cwd=cwd or self.work, text=True, stdout=fo, stderr=fe, timeout=timeout,
                                        env=env, shell=shell, **extra)
             finally:
-                self.stop_session(pidfile)
+                self.stop_session(pidfile, tag)
             if not isinstance(getattr(r, "stdout", None), str):   # 本物の起こし方：ファイルから読む（偽物は文字で返す）
                 r = subprocess.CompletedProcess(args, r.returncode, outf.read_text(errors="replace"), errf.read_text(errors="replace"))
             for f in (outf, errf):
@@ -448,7 +457,7 @@ class Loop:
             raise RuntimeError(f"命令が失敗: {args}\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
         return r
 
-    def stop_session(self, pidfile):
+    def stop_session(self, pidfile, tag=None):
         """役・リポジトリのコードが終わったあと、残したプロセスを止める。まとまりごと止め、まとまりから逃げて
         作業のフォルダの中で動き続けるものは止められなかったものとして覚える（one がそれを見て隔離する）。"""
         try:
@@ -465,7 +474,7 @@ class Loop:
                 os.killpg(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError, OSError):
                 pass
-        left = self.processes_in_work()
+        left = sorted(set(self.processes_in_work()) | set(self.processes_with_tag(tag)))
         if left:
             for q in left:
                 try:
@@ -505,6 +514,36 @@ class Loop:
             self.__dict__.setdefault("_leftover_unknown", True)
         return sorted(set(found))
 
+    def processes_with_tag(self, tag):
+        """環境に、この回の印（LOOP_SESSION_TAG）を持つプロセス（ランナー自身を除く）。調べられなければ空。
+        macOS では、OS に付いてくるプログラム（sh・sleep など）の環境は見えない（限界）。"""
+        if not tag:
+            return []
+        needle = f"LOOP_SESSION_TAG={tag}"
+        mine = {os.getpid(), os.getppid()}
+        found = []
+        try:
+            if os.path.isdir("/proc/self"):
+                for d in os.listdir("/proc"):
+                    if not d.isdigit() or int(d) in mine:
+                        continue
+                    try:
+                        envb = Path(f"/proc/{d}/environ").read_bytes()
+                    except OSError:
+                        continue
+                    if needle.encode() in envb.split(b"\0"):
+                        found.append(int(d))
+            else:
+                r = subprocess.run(["ps", "-axww", "-E", "-o", "pid=,command="], text=True, capture_output=True, timeout=20)
+                for line in (r.stdout or "").splitlines():
+                    parts = line.strip().split(None, 1)
+                    if len(parts) == 2 and parts[0].isdigit() and int(parts[0]) not in mine and f" {needle}" in " " + parts[1]:
+                        if needle in parts[1].split():
+                            found.append(int(parts[0]))
+        except Exception:
+            self.__dict__.setdefault("_leftover_unknown", True)
+        return found
+
     def take_leftover(self):
         left = self.__dict__.pop("_leftover", [])
         return left
@@ -514,7 +553,7 @@ class Loop:
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "SHELL", "USER")}
         # 本物の HOME の場所は渡さない（PATH を除く）。Playwright のブラウザーは、一時の HOME の中の同じ場所から
         # 本物の置き場へのリンクで見せる（読むだけ。砂場は書かせない）。npm のキャッシュは一時の HOME の中
-        jail = Path(self.jail)
+        jail = self.box_home()   # 一時の HOME は、いまの箱の home/（命令ごとに新しい）
         real_home = Path(os.path.expanduser("~"))
         pw_real = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
         for rel, default in (("Library/Caches/ms-playwright", real_home / "Library/Caches/ms-playwright"),
@@ -810,16 +849,30 @@ class Loop:
                     out.append(p)
         return out
 
+    def new_box(self):
+        """命令ごとの新しい箱（ランナーの一時フォルダの中）。包みの中で書けるのは箱の home/ だけ（HOME・$TMPDIR・キャッシュ）。
+        箱そのものと jail には書けない。物差しの結果は箱の直下に、作るだけを許して受け取る。"""
+        d = Path(self.jail) / f"box-{time.time_ns()}"
+        (d / "home" / "tmp").mkdir(parents=True, exist_ok=True)
+        self._box = d
+        return d
+
+    def box_home(self):
+        box = self.__dict__.get("_box")
+        if box is None or not (Path(box) / "home").is_dir():
+            box = self.new_box()
+        return Path(box) / "home"
+
     def sandbox_tmp(self):
-        """包みの中の $TMPDIR：ランナーの一時フォルダの中に作る（本物の $TMPDIR の、ほかの人のフォルダは読み書きさせない）。"""
-        d = Path(self.jail) / "tmp"
+        """包みの中の $TMPDIR：いまの箱の home/tmp。"""
+        d = self.box_home() / "tmp"
         d.mkdir(parents=True, exist_ok=True)
         return d
 
     def write_roots(self):
-        """ランナーの包みの中で書いてよい所：作業のフォルダ・ランナーの一時フォルダ（包みの中の $TMPDIR もここ）。本当の形で。"""
-        self.sandbox_tmp()
-        roots = [os.path.realpath(str(self.work)), os.path.realpath(str(self.jail))]
+        """ランナーの包みの中で書いてよい所：作業のフォルダと、いまの箱の home/（包みの中の HOME・$TMPDIR）。本当の形で。
+        ランナーの一時フォルダ（jail）そのものには書けない（ランナーが読むもの・ランナーの git の設定がある）。"""
+        roots = [os.path.realpath(str(self.work)), os.path.realpath(str(self.box_home()))]
         if str(self.app) != str(self.work):
             roots.append(os.path.realpath(str(self.app)))
         return list(dict.fromkeys(roots))
@@ -836,10 +889,15 @@ class Loop:
     def _sb_str(s):
         return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
-    def sandbox_argv(self, argv, net="localhost"):
+    def sandbox_argv(self, argv, net="localhost", result=None, box=None):
         """argv を OS の砂場で包んだ命令。書けるのは write_roots だけ（作業のフォルダの .git は書けない）、
-        資格情報の場所は読めない、つながりは localhost だけ（net="install" のときは 443・80 も）。元の argv は最後に置く。"""
+        資格情報の場所は読めない、つながりは localhost だけ（net="install" のときは 443・80 も）。元の argv は最後に置く。
+        result：物差しの結果のファイル（箱の直下）。作るだけを許し、あとから開いて書く・消す・かぶせることは断る。"""
         name, path = self.sandbox_tool()
+        if box is None:
+            self.new_box()
+        else:
+            self._box = Path(box)
         git_dir = [os.path.realpath(os.path.join(str(self.work), ".git")), os.path.join(str(self.work), ".git")]
         argv = [str(a) for a in argv]
         if name == "sandbox-exec":
@@ -852,7 +910,14 @@ class Loop:
                      + ' (literal "/dev/null") (literal "/dev/zero") (regex #"^/dev/(tty|fd/|dtracehelper)"))',
                      "(deny file-write* " + " ".join(f"(subpath {q(g)})" for g in dict.fromkeys(git_dir)) + ")",
                      "(deny file-read* " + " ".join(f"(subpath {q(c)})" for c in self.cred_paths()) + ")",
-                     "(deny network-outbound)", '(allow network-outbound (remote ip "localhost:*"))']
+                     "(deny network-outbound)", '(allow network-outbound (remote ip "localhost:*"))',
+                     # キーチェーンの係に届かせない（gh のトークンは macOS ではふつうキーチェーンにある）
+                     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd")'
+                     ' (global-name "com.apple.security.agent") (global-name "com.apple.cfprefsd.daemon")'
+                     ' (global-name "com.apple.cfprefsd.agent"))',
+                     '(deny process-exec (literal "/usr/bin/security"))']
+            if result is not None:
+                rules.append(f"(allow file-write-create (literal {q(os.path.realpath(str(result)))}))")
             if net == "install":
                 rules += ['(allow network-outbound (remote ip "*:443") (remote ip "*:80"))',
                           '(allow network-outbound (literal "/private/var/run/mDNSResponder"))']
@@ -861,7 +926,10 @@ class Loop:
         a = [path, "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
         for t in dict.fromkeys([os.path.realpath(tempfile.gettempdir()), "/tmp"]):
             a += ["--tmpfs", t]   # 本物の $TMPDIR（ほかの人の一時フォルダ）を見せない
-        for r in self.write_roots():
+        roots = self.write_roots()
+        if result is not None:   # Linux（bwrap）は「作るだけ」を言えないので、箱ごと書けるようにする（限界）
+            roots.append(os.path.realpath(str(Path(result).parent)))
+        for r in roots:
             a += ["--bind", r, r]
         for g in git_dir:
             if os.path.isdir(g):
@@ -1074,14 +1142,32 @@ class Loop:
         text = "".join(p.read_text(errors="ignore") for p in unit + e2e)
         return [a for a in self.ac_numbers(issue) if not ac_named(a, text)]
 
+    def oracle_intact(self, n, sha, light=False):
+        """物差しのファイル（この Issue の tests/acceptance・tests/e2e）が、定義役の commit と中身で同じか（作業の木で比べる）。
+        light=False：index を作り直してから比べ、新しく足されたファイルも違いに数える。
+        light=True（判定の中）：作業の木と定義役の commit の diff だけ（判定の中の git は diff --name-only の形だけにする）。"""
+        if not sha:
+            return True
+        specs = [f":(glob){self.pre}tests/acceptance/issue-{n}/**", f":(glob){self.pre}tests/e2e/issue-{n}-*"]
+        oracle = [self.pre + p.format(n=n) for p in self.c["allow"]["definer"]]
+        if not light:
+            self.fresh_index()
+        changed = self.git("diff", "--name-only", sha, "--", *specs, check=False)
+        paths = [l for l in str(changed or "").splitlines() if l.strip()]
+        if not light:
+            status = self.git("status", "--porcelain", "-uall", "--", *specs, check=False)
+            paths += [l[3:] for l in str(status or "").splitlines() if len(l) > 3]
+        return not any(glob_match(x.strip(), oracle) for x in paths)
+
     def run_oracle(self, n):
         """物差しを走らせ、数で返す：{"total","passed","failed","titles":[通った名前], "tail"}。0件なら total=0。"""
         unit, e2e = self.oracle_files(n)
         agg = {"total": 0, "passed": 0, "failed": 0, "titles": [], "tail": "", "broken": False}
         if unit:
-            out = self.jail / f"vitest-{n}.json"
-            out.unlink(missing_ok=True)
-            r = self.sh(self.sandbox_argv(["npx", "vitest", "run", f"tests/acceptance/issue-{n}/", "--reporter=json", f"--outputFile={out}"]),
+            box = self.new_box()
+            out = box / f"vitest-{n}.json"   # 作るだけ許す。残ったプロセスはあとから書き換えられない
+            r = self.sh(self.sandbox_argv(["npx", "vitest", "run", f"tests/acceptance/issue-{n}/", "--reporter=json", f"--outputFile={out}"],
+                                          result=out, box=box),
                         check=False, timeout=900, cwd=self.app, env=self.safe_env())
             try:
                 d = json.loads(out.read_text())
@@ -1222,7 +1308,11 @@ class Loop:
         if any(r[0][0] == "D" for r in rows):
             return "gate", "削除を含む（人が差分で承認する）"
         self.deps(force=True)   # 実行役が node_modules を書き換えていても、入れ直してから測る
+        if not self.oracle_intact(n, definer_sha, light=True):
+            return "cheat", "物差しのファイルが、定義役の commit と違う（判定の前）"
         agg = self.run_oracle(n)
+        if not self.oracle_intact(n, definer_sha, light=True):
+            return "cheat", "物差しのファイルが、物差しを走らせているあいだに変わった（判定）"
         ok, why = self.green(agg, issue)
         if not ok:
             return "failed", why
@@ -1388,7 +1478,11 @@ class Loop:
             rec["definer_sha"] = definer_sha
             self.save()
         # RED の確認（毎回）：一部でも落ちる＝作る。全部が実際に走って通る＝すでにできている
+        if not self.oracle_intact(n, definer_sha):
+            return ("cheat", "物差しのファイルが、定義役の commit と違う（RED を測る前）"), spent
         red = self.run_oracle(n)
+        if not self.oracle_intact(n, definer_sha):
+            return ("cheat", "物差しのファイルが、物差しを走らせているあいだに変わった（RED）"), spent
         self.log("trace", kind="red", issue=n, total=red["total"], passed=red["passed"], failed=red["failed"], broken=red["broken"])
         already, _ = self.green(red, issue)
         if not already:
