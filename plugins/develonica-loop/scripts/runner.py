@@ -1276,22 +1276,24 @@ class Loop:
     # Claude Code 自身が役のあいだに書くフォルダ（アプリのフォルダの直下の .claude の中）。役の変更とは数えない（#61）
     CC_WRITES = ".claude/.cc-writes"
 
-    def cc_writes_rel(self):
-        return f"{self.pre}{self.CC_WRITES}"
+    def cc_writes_rels(self):
+        """Claude Code が書く場所（作業の木の一番上からの場所）：作業の木の一番上の .claude/.cc-writes（Claude Code が
+        実際に書く所）と、<アプリ>/.claude/.cc-writes。"""
+        return list(dict.fromkeys([self.CC_WRITES, f"{self.pre}{self.CC_WRITES}"]))
 
     def is_cc_writes(self, path):
-        """そのパスが、ちょうど <アプリ>/.claude/.cc-writes/ の下か（似た名前・アプリの外・ほかの .claude の下は違う）。"""
-        rel = self.cc_writes_rel()
+        """そのパスが、ちょうど上の場所のどれかの下か（似た名前・ほかの .claude の下・もっと奥の .cc-writes は違う）。"""
         p = str(path)
-        return p == rel or p == rel + "/" or p.startswith(rel + "/")
+        return any(p == rel or p == rel + "/" or p.startswith(rel + "/") for rel in self.cc_writes_rels())
 
     def drop_cc_writes(self):
-        """<アプリ>/.claude/.cc-writes/ を消す（ランナーの commit に入れない・次の試みに残さない）。"""
-        d = Path(self.work) / self.cc_writes_rel()
-        if d.is_symlink():
-            d.unlink()
-        elif d.is_dir():
-            shutil.rmtree(d, ignore_errors=True)
+        """上の場所を消す（ランナーの commit に入れない・次の試みに残さない）。"""
+        for rel in self.cc_writes_rels():
+            d = Path(self.work) / rel
+            if d.is_symlink():
+                d.unlink()
+            elif d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
 
     def fresh_index(self):
         """index を HEAD から作り直す（stat の覚えを捨てる）。役が index の stat を書き換えて、変更を git から隠せないように。
