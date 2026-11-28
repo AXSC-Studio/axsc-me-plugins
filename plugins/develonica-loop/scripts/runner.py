@@ -998,8 +998,15 @@ class Loop:
         return [*a, "--", *argv]
 
     def run_sandboxed(self, argv, cwd=None, env=None, timeout=None):
-        """sandbox_argv で包んで走らせる（文字で返す）。砂場の道具が無ければ Fatal。"""
-        return self.sh(self.sandbox_argv(argv), cwd=cwd, check=False, timeout=timeout, env=env)
+        """sandbox_argv で包んで走らせる（文字で返す）。砂場の道具が無ければ Fatal。
+        包みの中で書けるのは、いま作った箱だけ。呼ぶ側が先に作った環境が別の箱を指していても、HOME・TMPDIR・TMP・TEMP は
+        この箱のものに入れ直す（#79）。"""
+        wrapped = self.sandbox_argv(argv)
+        home = self.box_home()
+        tmp = self.sandbox_tmp()
+        e = dict(os.environ if env is None else env)
+        e.update({"HOME": str(home), "TMPDIR": str(tmp), "TMP": str(tmp), "TEMP": str(tmp)})
+        return self.sh(wrapped, cwd=cwd, check=False, timeout=timeout, env=e)
 
     def role_sandbox_settings(self):
         """役の砂場の設定：SANDBOX_SETTINGS に、資格情報の場所の denyRead と、作業のフォルダの .git の denyWrite を足す。
@@ -1225,8 +1232,10 @@ class Loop:
             try:
                 d = json.loads(out.read_text())
                 for f in d.get("testResults", []):
-                    if f.get("status") == "failed" and not f.get("assertionResults"):
-                        agg["broken"] = True   # 読み込めない（import 先が無いなど）
+                    if not f.get("assertionResults"):
+                        # テストのファイルを集めたが、中のテストが1件も登録されなかった（読み込めない・import 先が無いなど）
+                        agg["broken"] = True
+                        agg["tail"] += f"{f.get('name') or '（名前の分からないファイル）'}：テストが1件も登録されなかった\n"
                     for a in f.get("assertionResults", []):
                         agg["total"] += 1
                         if a.get("status") == "passed":
