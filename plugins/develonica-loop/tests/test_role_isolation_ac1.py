@@ -115,6 +115,7 @@ class AskEnv(Base):
         lp.jail.mkdir(exist_ok=True)
         lp.app = self.tmp / "app"
         lp.app.mkdir(exist_ok=True)
+        lp.work = lp.app      # 作業のフォルダ（ask の前後で .git を見る作りでも動くように）
         lp.repo = self.tmp / "repo"
         lp.state = lp.repo / "loop" / "state"
         lp.log = lambda *a, **k: None
