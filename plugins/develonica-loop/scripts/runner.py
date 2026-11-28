@@ -1532,7 +1532,8 @@ class Loop:
     def one_inner(self, n, issue):
         L = self.c["labels"]
         rec = self.st["issues"].setdefault(str(n), {"tries": 0, "note": "", "definer_sha": "", "status": ""})
-        if rec.get("status") == "isolated":   # 人が隔離から ready に戻した＝新しくやり直す
+        # 人が、隔離か人の待ちから ready に戻した＝新しくやり直す（回数は1から：#80）。夜の中のやり直し（retry）は続きから数える
+        if rec.get("status") in ("isolated", "gate", "human"):
             rec.update({"tries": 0, "definer_sha": "", "note": rec.get("note", "")})
         rec["tries"] += 1
         rec["status"] = "running"
