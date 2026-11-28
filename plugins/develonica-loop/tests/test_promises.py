@@ -30,7 +30,9 @@ NG_LINE = re.compile(r"^- NG:\s*(.*?)\s+— enforced: (hook|runner|tools) (\S+)$
 NG_TAIL = re.compile(r"— enforced: (hook|runner|tools) (\S+)$")
 ENFORCED_CELL = re.compile(r"^(hook|runner|tools) (\S+)$")
 TEST_REF = re.compile(r"([\w./-]+\.py)::((?:\w+::)?\w+)")
-TEST_FILE = re.compile(r"^tests/(test_[\w-]*\.py|guard_selftest\.py)$")
+# 表の Test が指せるのは、CI が走らせるテストだけ：tests/test_*.py・tests/guard_selftest.py・tests/attack/test_*.py
+# （tests/attack/limits_*.py は CI が拾わない限界の記録なので指せない）
+TEST_FILE = re.compile(r"^tests/(test_[\w-]*\.py|guard_selftest\.py|attack/test_[\w-]*\.py)$")
 TOOL_NAMES = ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch")
 
 
@@ -179,7 +181,7 @@ def problems_ac1(root):
             out.append(f"Test に <file>::<テストの名前> 以外が入っている：{test}")
         for f, name in refs:
             if not TEST_FILE.match(f):
-                out.append(f"Test のファイルが tests/ の test_*.py（か guard_selftest.py）でない：{f}")
+                out.append(f"Test のファイルが tests/test_*.py・tests/guard_selftest.py・tests/attack/test_*.py のどれでもない：{f}")
             elif not (root / f).is_file():
                 out.append(f"Test のファイルが無い：{f}")
             elif name not in defined_tests(root / f):
@@ -364,13 +366,27 @@ class Checker(unittest.TestCase):
     def test_AC1_checker_bad_test_cell(self):
         for bad in ("", "test_AC1_x", "tests/test_x.py", "tests/test_x.py::test_missing", "tests/test_y.py::test_AC1_x",
                     "src/test_x.py::test_AC1_x", "tests/test_x.py::test_AC1_x と手で見る", "tests/test_x.py::B::test_AC1_x",
-                    "tests/helpers.py::test_AC1_x"):
+                    "tests/helpers.py::test_AC1_x", "tests/attack/limits_x.py::test_AC1_x", "tests/attack/_fakes.py::test_AC1_x",
+                    "tests/attack/deep/test_x.py::test_AC1_x", "tests/attack/test_x.py::test_missing", "attack/test_x.py::test_AC1_x",
+                    "tests/attacks/test_x.py::test_AC1_x"):
             with self.subTest(bad=bad):
                 self.setUp()
-                if bad == "tests/helpers.py::test_AC1_x":
-                    self.put("tests/helpers.py", TESTS)
+                for helper in ("tests/helpers.py", "tests/attack/limits_x.py", "tests/attack/_fakes.py", "tests/attack/deep/test_x.py",
+                               "tests/attack/test_x.py", "attack/test_x.py", "tests/attacks/test_x.py"):
+                    if bad.startswith(helper):
+                        self.put(helper, TESTS)
                 self.edit("PROMISES.md", "| tests/test_x.py::test_AC1_x |", f"| {bad} |")
                 self.assertNotEqual(problems_ac1(self.root), [])
+
+    def test_AC1_checker_accepts_attack_tests(self):
+        """tests/attack/test_*.py の中のテストも指せる（CI が走らせる攻撃のテスト）。"""
+        self.put("tests/attack/__init__.py", "")
+        self.put("tests/attack/test_ac1_x.py", TESTS)
+        for cell in ("tests/attack/test_ac1_x.py::test_AC1_x", "tests/attack/test_ac1_x.py::A::test_AC1_x",
+                     "`tests/attack/test_ac1_x.py::test_free`, tests/test_x.py::test_AC1_x"):
+            with self.subTest(cell=cell):
+                self.put("PROMISES.md", GOOD_TABLE.replace("| tests/test_x.py::test_AC1_x |", f"| {cell} |", 1))
+                self.assertEqual(problems_ac1(self.root), [])
 
     # AC2
     def test_AC2_checker_NG_line_without_row(self):
