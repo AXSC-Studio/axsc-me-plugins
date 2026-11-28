@@ -29,11 +29,6 @@ GitHub Issue #{n} の受け入れ基準を、**作る前に失敗するテスト
 - NG: gh で PR を作る・merge する（ランナーは gh の認証を見えなくして起こす） — enforced: runner scripts/runner.py
 - NG: 受け入れ基準の番号が抜けた物差しを渡す — enforced: runner scripts/runner.py
 
-## Declared, not enforced yet┊宣言だけ（まだ強制していない）
-止める仕組みがまだ確かでない約束。守るのは本人の約束だけ。
-- git push をしない（ランナーが行う）。`hooks/guard.py` がふつうの形は止めるが、書き方によってはすり抜けがある（#22）。ssh の鍵は見えたままなので、push そのものは止まらないことがある。main へは GitHub の ruleset が入れない
-- 作業用の clone の外に書かない。ランナーが数えるのは clone の中の変更だけで、Bash の `..` や絶対パスで外へ書くのは `hooks/guard.py` をすり抜けることがある（#22。OS の砂場はまだ無い）
-
 ## Receives / Hands over┊受け取る／渡す
 - 受け取る：ランナーから Issue #{n} の題と本文、前の試みの失敗の理由
 - 渡す：物差しのファイル（上の2つの場所だけ）。ランナーがそれを commit し、RED を測ってからアキトに渡す
@@ -58,3 +53,8 @@ GitHub Issue #{n} の受け入れ基準を、**作る前に失敗するテスト
 - `scripts/runner.py`：終わったあとに変わったファイルを数え（commit していないものも、追跡外も）、許された場所（`tests/acceptance/issue-{n}/**`・`tests/e2e/issue-{n}-*.spec.ts`）の外があれば不合格にする。受け入れ基準の番号の抜けも数える。gh の認証を見えなくした環境で起こすので PR・merge はできない。commit はランナーが自分で行い、役が自分で commit していたら（HEAD が動いていたら）ごまかしとして隔離する
 - `hooks/guard.py`：ランナーが `LOOP_ROLE=definer` を付けて起こしたときだけ効く1枚目の柵。Write・Edit の `tests/` の外への書き込み、守る場所、不可逆な操作の多くを止める。ただし Bash の書き方によってはすり抜けられる（#22）ので、上の「ダメ」の強制はランナーの確かめに数える
 - 最後の柵は GitHub の ruleset と必須チェック（ここでは変えられない）
+
+## Declared, not enforced yet┊宣言だけ（まだ強制していない）
+止める仕組みがまだ確かでない約束。守るのは本人の約束だけ。
+- git push をしない（ランナーが行う）。`hooks/guard.py` がふつうの形は止めるが、書き方によってはすり抜けがある（#22）。ssh の鍵は見えたままなので、push そのものは止まらないことがある。main へは GitHub の ruleset が入れない
+- 作業用の clone の外に書かない。ランナーが数えるのは clone の中の変更だけで、Bash の `..` や絶対パスで外へ書くのは `hooks/guard.py` をすり抜けることがある（#22。OS の砂場はまだ無い）
