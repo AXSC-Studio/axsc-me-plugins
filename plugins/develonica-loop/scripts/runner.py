@@ -84,6 +84,10 @@ class Fatal(Exception):
     pass
 
 
+class GitTampered(BaseException):
+    """役が .git の下（設定・refs・info など）を変えた。ふつうの except Exception では捕まえない（1件の作業を確実に止める）。"""
+
+
 class Stopped(Exception):
     """STOP の札が置かれた。今の Issue をやめ、ラベルを ready に戻して全体を止める。"""
 
@@ -263,19 +267,108 @@ class Loop:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def git_safe_overrides(self):
+        """ランナーの git に、リポジトリの設定より強い所（命令の場所）から渡す安全な設定。設定に書かれたコマンドを動かさない。"""
+        return [
+            ("core.hooksPath", str(self.no_hooks_dir())), ("core.fsmonitor", "false"), ("core.pager", "cat"),
+            ("core.editor", "true"), ("core.sshCommand", "ssh"), ("core.askPass", ""), ("diff.external", ""),
+            ("credential.helper", ""),                                   # リポジトリの資格情報の手伝いを消してから
+            ("credential.helper", "!gh auth git-credential"),            # ランナーが決めたものだけを足す（push と fetch のため）
+            ("commit.gpgSign", "false"), ("tag.gpgSign", "false"), ("protocol.ext.allow", "never"),
+            ("protocol.allow", "user"), ("protocol.file.allow", "always"), ("protocol.https.allow", "always"),
+            ("protocol.ssh.allow", "always"), ("core.quotePath", "false"),
+            ("user.name", "develonica-loop"), ("user.email", "loop@develonica.local"),
+        ]
+
     def git_env(self, env=None):
-        """ランナー自身の git の環境：core.hooksPath を空のフォルダにする（.git/hooks もリポジトリの設定の hook も動かない）。
-        -c ではなく GIT_CONFIG_COUNT で渡す（命令の形を変えない。リポジトリの設定より強い）。"""
+        """ランナー自身の git の環境。使う人の全体の設定・機械の設定は読まない（そこにある filter・diff のドライバーも動かない）。
+        安全な設定は -c ではなく GIT_CONFIG_COUNT で渡す（命令の形を変えない。リポジトリの設定より強い。外から渡された分は残す）。"""
         e = dict(os.environ if env is None else env)
+        for k in ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_EDITOR", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFIG_PARAMETERS"):
+            e.pop(k, None)
+        e["GIT_CONFIG_GLOBAL"] = os.devnull
+        e["GIT_CONFIG_NOSYSTEM"] = "1"
         k = int(e.get("GIT_CONFIG_COUNT", "0") or 0)
-        e.update({"GIT_CONFIG_COUNT": str(k + 1), f"GIT_CONFIG_KEY_{k}": "core.hooksPath", f"GIT_CONFIG_VALUE_{k}": str(self.no_hooks_dir())})
+        for key, val in self.git_safe_overrides():
+            e[f"GIT_CONFIG_KEY_{k}"], e[f"GIT_CONFIG_VALUE_{k}"] = key, val
+            k += 1
+        e["GIT_CONFIG_COUNT"] = str(k)
         return e
 
+    # ---------- .git の指紋（役が .git の設定・中身を変えていないか） ----------
+    GIT_PRINT_SKIP = ("index", "index.lock", "objects/", "logs/")
+
+    def git_dir(self):
+        return Path(self.work) / ".git"
+
+    def git_snapshot(self):
+        """.git の下のファイル（git が自分で書く index・objects・logs を除く）の中身。名前 → バイト（symlink は印）。"""
+        root, snap = self.git_dir(), {}
+        if not root.is_dir():
+            return snap
+        for dp, dns, fns in os.walk(root):
+            rel_dir = os.path.relpath(dp, root).replace(os.sep, "/")
+            rel_dir = "" if rel_dir == "." else rel_dir + "/"
+            if any(rel_dir.startswith(x) for x in self.GIT_PRINT_SKIP if x.endswith("/")):
+                dns[:] = []
+                continue
+            for d in list(dns):
+                if os.path.islink(os.path.join(dp, d)):
+                    snap[rel_dir + d] = b"\0symlink:" + os.readlink(os.path.join(dp, d)).encode()
+                    dns.remove(d)
+            for f in fns:
+                rel = rel_dir + f
+                if rel in self.GIT_PRINT_SKIP:
+                    continue
+                full = os.path.join(dp, f)
+                try:
+                    snap[rel] = (b"\0symlink:" + os.readlink(full).encode()) if os.path.islink(full) else Path(full).read_bytes()
+                except OSError:
+                    snap[rel] = b"\0unreadable"
+        return snap
+
+    def git_restore(self, saved, now):
+        root = self.git_dir()
+        for rel in now:
+            if rel not in saved:
+                p = root / rel
+                if p.is_dir() and not p.is_symlink():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink(missing_ok=True)
+        for rel, data in saved.items():
+            if now.get(rel) == data:
+                continue
+            p = root / rel
+            if p.is_symlink() or (p.exists() and not p.is_file()):
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+            if data.startswith(b"\0symlink:"):
+                os.symlink(data[len(b"\0symlink:"):].decode(), p)
+            elif data != b"\0unreadable":
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(data)
+
+    def git_guard(self):
+        """ランナーが git を走らせる前に、.git の指紋を比べる。変わっていれば元に戻し、この Issue を止める。"""
+        saved = self.__dict__.get("_gitprint")
+        if saved is None:
+            return
+        now = self.git_snapshot()
+        if now != saved:
+            changed = sorted(set(saved) ^ set(now) | {k for k in saved.keys() & now.keys() if saved[k] != now[k]})
+            self.git_restore(saved, now)
+            self._gitprint = None
+            raise GitTampered(f"役が .git の下を変えた（{', '.join(changed[:5])}）。元に戻し、この Issue ではランナーの git を走らせない")
+
     def sh(self, args, cwd=None, check=True, timeout=None, env=None, shell=False):
-        if not shell and args and args[0] == "git":
+        is_git = not shell and bool(args) and args[0] == "git"
+        if is_git:
+            self.git_guard()
             env = self.git_env(env)
         r = subprocess.run(args, cwd=cwd or self.work, text=True, capture_output=True, timeout=timeout,
                            env=env, shell=shell)
+        if is_git and self.__dict__.get("_gitprint") is not None:
+            self._gitprint = self.git_snapshot()   # ランナー自身の git が変えた分（refs など）を新しい指紋にする
         if check and r.returncode != 0:
             raise RuntimeError(f"命令が失敗: {args}\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
         return r
@@ -620,6 +713,7 @@ class Loop:
 
     def blob(self, rev, path, limit=20 * 1024 * 1024):
         """そのときのファイルの中身（バイト）。gzip ならほどいたものも足す。無ければ b""。"""
+        self.git_guard()
         r = subprocess.run(["git", "cat-file", "blob", f"{rev}:{path}"], cwd=self.work, capture_output=True,
                            env=self.git_env())
         out = r.stdout if r.returncode == 0 else b""
@@ -955,6 +1049,15 @@ class Loop:
 
     # ---------- 1件 ----------
     def one(self, n, issue):
+        """1件。役が .git を変えたと分かったら、元に戻してごまかしとして隔離する（それ以上ランナーの git を走らせない）。"""
+        try:
+            return self.one_inner(n, issue)
+        except GitTampered as e:
+            return ("cheat", str(e)), {"minutes": 0.0, "usd": 0.0}
+        finally:
+            self._gitprint = None
+
+    def one_inner(self, n, issue):
         L = self.c["labels"]
         rec = self.st["issues"].setdefault(str(n), {"tries": 0, "note": "", "definer_sha": "", "status": ""})
         if rec.get("status") == "isolated":   # 人が隔離から ready に戻した＝新しくやり直す
@@ -968,6 +1071,7 @@ class Loop:
         base = f"origin/{self.c['base']}"
         self.clean_tree(base)
         self.deps(force=False)
+        self._gitprint = self.git_snapshot()   # ここから、役が .git を変えたら分かる
         spent = {"minutes": 0.0, "usd": 0.0}
 
         def add(res):
