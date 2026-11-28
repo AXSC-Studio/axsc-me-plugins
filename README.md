@@ -17,7 +17,7 @@ claude plugin install develonica-loop@develonica-io-plugins --scope project
 
 | Plugin | What it does |
 |---|---|
-| [develonica-loop](plugins/develonica-loop) | The runner takes `loop:ready` Issues one by one. A `definer` writes failing tests first (RED is checked by machine), an `executor` builds, a **machine judge** and **GitHub required checks** decide, and the runner merges only into a ruleset-protected `main`. Hooks block irreversible actions. |
+| [develonica-loop](plugins/develonica-loop) | The runner takes `loop:ready` Issues one by one. A `definer` writes failing tests first (RED is checked by machine), an `executor` builds, a **machine judge** and **GitHub required checks** decide, and the runner merges only into a ruleset-protected `main`, and only when `merge.auto` is `true` (the default is `false`). Hooks block irreversible actions. |
 
 ## Design in one line
 
@@ -46,7 +46,7 @@ claude plugin install develonica-loop@develonica-io-plugins --scope project
 
 | プラグイン | 何をするか |
 |---|---|
-| [develonica-loop](plugins/develonica-loop) | ランナーが `loop:ready` の Issue を1つずつ取る。まず `definer` が、落ちるテストを書く（RED かどうかは機械が確かめる）。次に `executor` が作る。**機械の判定**と **GitHub の必須チェック**が合否を決める。ランナーは、ruleset で守られた `main` にだけマージする。取り消せない操作は Hook が止める。 |
+| [develonica-loop](plugins/develonica-loop) | ランナーが `loop:ready` の Issue を1つずつ取る。まず `definer` が、落ちるテストを書く（RED かどうかは機械が確かめる）。次に `executor` が作る。**機械の判定**と **GitHub の必須チェック**が合否を決める。ランナーは、ruleset で守られた `main` にだけ、しかも `merge.auto` が `true` のときだけマージする（初期設定は `false`）。取り消せない操作は Hook が止める。 |
 
 ### 設計をひとことで
 
