@@ -36,9 +36,9 @@ Every promise this plugin makes, with the code that enforces it and the tests th
 | 達成していない回（人の待ち・隔離・やり直し）を北極星に数える | `runner scripts/report.py` | (no test yet┊テストはまだ無い) |
 | 削除を含む変更を、人の承認なしに merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
 | ごまかしの疑い（許された場所の外の変更・物差しの変更）を merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted` |
-| 止める札（`loop/state/STOP`）があるのに、次の Issue を始める | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
-| 使用量の上限に当たったことを理由に、全体を止める | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
-| ruleset（PR 必須・必須チェック）で守られていない main に、ランナーが merge する | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| 止める札（`loop/state/STOP`）があるのに、次の Issue を始める | `runner scripts/runner.py` | `tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_before_start_is_honoured`<br>`tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_placed_while_picking_stops_before_issue_starts`<br>`tests/test_safe_defaults.py::AC4Stop::test_AC4_stop_between_issues` |
+| 使用量の上限に当たったことを理由に、全体を止める | `runner scripts/runner.py` | `tests/test_safe_defaults_more.py::AC4StopMore::test_AC4_usage_limit_without_stop_reasks_after_wait` |
+| ruleset（PR 必須・必須チェック）で守られていない main に、ランナーが merge する | `runner scripts/runner.py` | `tests/test_safe_defaults_more.py::AC9GateComment::test_AC9_unprotected_says_ruleset_missing` |
 | ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_with_app_dir_prefix` |
 
 ## Where each promise comes from
@@ -72,7 +72,7 @@ Row numbers follow the table above.
 | 24 | `skills/loop-setup/SKILL.md` |
 
 ## Gaps today
-5 rows have no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
+2 rows have no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
 
 ---
 
@@ -95,4 +95,4 @@ Row numbers follow the table above.
 上の英語の節の「Where each promise comes from」に、行の番号ごとの元のファイルがあります。
 
 ### いまの空き
-5 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
+2 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
