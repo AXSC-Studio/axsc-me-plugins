@@ -23,7 +23,7 @@ description: Set up a repository so develonica-loop can run its Issues unattende
 
 ## Must not┊ダメ
 - NG: ruleset（PR 必須・必須チェック）で守られていない main に、ランナーが merge する — enforced: runner scripts/runner.py
-- NG: ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える — enforced: hook hooks/guard.py
+- NG: ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える — enforced: runner scripts/runner.py
 
 ## Declared, not enforced yet┊宣言だけ（まだ強制していない）
 - AI が、人の明示の許可なしに main へ ruleset を入れる（`gh api repos/OWNER/REPO/rulesets`）。hook は `gh api` の書き込みを止めるが、ランナーが起こした役（`LOOP_ROLE` がある）にしか効かず、対話のセッションでは止まらない

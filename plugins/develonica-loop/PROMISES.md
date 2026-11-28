@@ -1,0 +1,98 @@
+# Promises┊約束の対応表
+
+**English** | [日本語](#日本語)
+
+Every promise this plugin makes, with the code that enforces it and the tests that prove it. A promise is a `- NG:` line in `agents/*.md` or `skills/*/SKILL.md`. Lines in a "Declared, not enforced yet┊宣言だけ（まだ強制していない）" section are not promises.
+
+`tests/test_promises.py` reads this table and counts the gaps. It fails when there is even one.
+
+## How to read the table
+- **Promise**: the `- NG:` line's text, copied exactly (in Japanese, as in the source file). A promise that two personas share has one row.
+- **Enforced at**: `hook`, `runner` or `tools`, then the file. `tools` means the persona's `tools` frontmatter does not have the tool named in the promise.
+- **Test**: the tests that fail when the enforcing code is removed, as `<file>::<name>` or `<file>::<class>::<name>`.
+- A row whose Test says "no test yet" is a gap: the code enforces it, but no test proves it yet.
+
+## Table
+
+| Promise | Enforced at | Test |
+|---|---|---|
+| 物差し（`tests/acceptance/`・`tests/e2e/`）を変える・消す。物差しが仕様と食い違うと思ったら、変えずに理由を最後に書いて終える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted` |
+| 作業用の clone の中で、`src/`・`tests/unit/`・`public/` の外を変える（vitest・eslint・next・tsconfig などの設定ファイルも） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
+| `package.json`・`specs/`・`docs/vision-install.md`・`loop/`・`.github/`・`.claude/` を変える、依存を足す | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_with_app_dir_prefix` |
+| 自分で commit する（ランナーは起こす前と後の HEAD を比べ、動いていたらごまかしとして隔離する） | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| ファイルを消す・名前を変える（人の承認が要る） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
+| 自分で合格を決める（合否は作った役とは別の機械の判定が決める） | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_failed_when_oracle_not_green`<br>`tests/test_runner_parts.py::test_AC2_judge_failed_when_checks_fail`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac` |
+| 作業用の clone の中で、`tests/` の外（`src/` など）に書く | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
+| この Issue の物差しの場所の外（ほかの Issue の tests も含む）を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_outside_other_issue_number`<br>`tests/test_runner_parts.py::test_AC1_outside_definer_and_executor` |
+| 受け入れ基準の番号が抜けた物差しを渡す | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_ac_missing_in_files_counts_unit_and_e2e`<br>`tests/test_runner_parts.py::test_AC1_ac_missing_no_files_means_all_missing` |
+| Edit・MultiEdit を使う（tools に持たない） | `tools agents/audin.md` | `tests/test_agents.py::AC4::test_AC4_audin_tools_have_no_edit`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
+| ファイルを書く・直す（Write・Edit・MultiEdit を持たない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
+| 命令を走らせる（Bash を持たない。gh も git も使えない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
+| Issue のラベルを変える・ループを止める・Issue に書き込む（Bash も gh も持たない） | `tools agents/pam.md` | `tests/test_agents.py::AC4::test_AC4_pam_tools_have_no_write_edit_bash`<br>`tests/test_promises.py::Real::test_AC4_tools_promises_really_lack_the_tool` |
+| `loop:ready` の付いていない Issue や、閉じた Issue を回す | `runner scripts/runner.py` | `tests/test_runner_parts.py::AC1Pick::test_AC1_pick_skips_not_ready_and_closed` |
+| `依存:` に書いた Issue が閉じる前に、その Issue を始める | `runner scripts/runner.py` | `tests/test_runner_parts.py::AC1Pick::test_AC1_pick_waits_for_open_dependency`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_one_open_among_closed_dependencies_waits`<br>`tests/test_runner_parts.py::AC1Pick::test_AC1_pick_isolated_or_human_dependency_waits_and_says_so` |
+| 受け入れ基準の番号（`AC1` …）が1つでも通ったテストの名前に無いのに、合格にする | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC1_green_missing_ac_in_passed_titles`<br>`tests/test_runner_parts.py::test_AC2_judge_fails_when_passed_titles_miss_an_ac` |
+| ループの役が `docs/vision-install.md` を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places` |
+| 達成していない回（人の待ち・隔離・やり直し）を北極星に数える | `runner scripts/report.py` | (no test yet┊テストはまだ無い) |
+| 削除を含む変更を、人の承認なしに merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_gate_on_deletion` |
+| ごまかしの疑い（許された場所の外の変更・物差しの変更）を merge する | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_executor_changed_definer_files`<br>`tests/test_runner_parts.py::test_AC2_judge_cheat_when_main_oracle_modified_or_deleted` |
+| 止める札（`loop/state/STOP`）があるのに、次の Issue を始める | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| 使用量の上限に当たったことを理由に、全体を止める | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| ruleset（PR 必須・必須チェック）で守られていない main に、ランナーが merge する | `runner scripts/runner.py` | (no test yet┊テストはまだ無い) |
+| ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_with_app_dir_prefix` |
+
+## Where each promise comes from
+Row numbers follow the table above.
+
+| Row | Source file |
+|---|---|
+| 1 | `agents/akito.md` |
+| 2 | `agents/akito.md` |
+| 3 | `agents/akito.md`, `agents/analy.md` |
+| 4 | `agents/akito.md`, `agents/analy.md` |
+| 5 | `agents/akito.md` |
+| 6 | `agents/akito.md` |
+| 7 | `agents/analy.md` |
+| 8 | `agents/analy.md` |
+| 9 | `agents/analy.md` |
+| 10 | `agents/audin.md` |
+| 11 | `agents/pam.md` |
+| 12 | `agents/pam.md` |
+| 13 | `agents/pam.md` |
+| 14 | `skills/loop-issue/SKILL.md` |
+| 15 | `skills/loop-issue/SKILL.md` |
+| 16 | `skills/loop-issue/SKILL.md` |
+| 17 | `skills/loop-issue/SKILL.md` |
+| 18 | `skills/loop-report/SKILL.md` |
+| 19 | `skills/loop-run/SKILL.md` |
+| 20 | `skills/loop-run/SKILL.md` |
+| 21 | `skills/loop-run/SKILL.md` |
+| 22 | `skills/loop-run/SKILL.md` |
+| 23 | `skills/loop-setup/SKILL.md` |
+| 24 | `skills/loop-setup/SKILL.md` |
+
+## Gaps today
+5 rows have no test yet. They are reported to ⚒ develonica-loop, which makes an Issue for Analy (tests).
+
+---
+
+## 日本語
+
+このプラグインがする約束の1つずつに、止めているコードと、それを確かめるテストを並べた表です。約束とは、`agents/*.md` と `skills/*/SKILL.md` の `- NG:` の行のこと。「Declared, not enforced yet┊宣言だけ（まだ強制していない）」の節の行は、約束ではありません。
+
+`tests/test_promises.py` がこの表を読み、空きを数えます。1件でもあれば落ちます。
+
+### 表の読み方
+- **Promise**：`- NG:` の行の文を、そのまま写したもの（元のファイルと同じく日本語）。2人が同じ約束をしているときは、表の行は1つ。
+- **Enforced at**：`hook`・`runner`・`tools` のどれかと、そのファイル。`tools` は、人格の frontmatter の `tools` に、約束の文に書いた道具が無いこと。
+- **Test**：止めているコードを消すと落ちるテスト。`<file>::<name>` か `<file>::<class>::<name>` の形。
+- Test が「テストはまだ無い」の行は空き。コードは止めているが、それを確かめるテストがまだ無い。
+
+### 表
+表は上の英語の節に1つだけ置きます（道具が数えるのは1つだけなので、ここには置かない）。
+
+### 約束の出どころ
+上の英語の節の「Where each promise comes from」に、行の番号ごとの元のファイルがあります。
+
+### いまの空き
+5 行に、テストがまだありません。⚒ develonica-loop に知らせ、アナリー（テスト）の Issue にしてもらいます。
