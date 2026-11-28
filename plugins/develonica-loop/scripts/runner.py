@@ -266,6 +266,7 @@ class Loop:
         return self.sh(["git", *a], check=check).stdout.strip()
 
     def gh(self, *a, check=True):
+        a = tuple(self.redact(x) for x in a)   # GitHub に送るどの文も、秘密を伏せてから送る
         return self.sh(["gh", *a, "--repo", self.slug] if a[0] in ("issue", "pr", "label") else ["gh", *a],
                        cwd=self.repo, check=check).stdout.strip()
 
@@ -423,13 +424,15 @@ class Loop:
         return d
 
     # ---------- push の前の秘密の見張り ----------
+    # 形で見つける秘密（大文字・小文字は問わない。前後が英数字でも見つける）
     SECRET_SHAPES = [
-        ("GitHub のトークン", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
-        ("GitHub のトークン", r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
-        ("Anthropic の鍵", r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
-        ("AWS の鍵", r"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub のトークン", r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
+        ("GitHub のトークン", r"github_pat_[A-Za-z0-9_]{20,}"),
+        ("Anthropic の鍵", r"sk-ant-[A-Za-z0-9_-]{20,}"),
+        ("AWS の鍵", r"AKIA[0-9A-Z]{16}"),
         ("秘密鍵", r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
     ]
+    MASK = "［伏せた］"
 
     def own_token(self):
         """ランナー自身の gh のトークンの値（見張りに使うだけ。どこにも書かない・出さない）。"""
@@ -442,40 +445,80 @@ class Loop:
             self._own_token = t if len(t) >= 20 else ""
         return self._own_token
 
-    def find_secrets(self, base):
-        """ブランチの差分（足した行と、新しいファイルの名前）に秘密が無いか。見つけた (ファイル, 行, 種類) の一覧。秘密そのものは返さない。"""
-        token = self.own_token()
-        shapes = [(what, re.compile(rx)) for what, rx in self.SECRET_SHAPES]
+    def token_forms(self):
+        """ランナー自身のトークンの、よくある形の変え方（そのまま・base64・base64url・hex・逆さま）。小文字で比べる。"""
+        import base64
+        t = self.own_token()
+        if not t:
+            return []
+        b = t.encode()
+        forms = {t, t[::-1], b.hex(), base64.b64encode(b).decode(), base64.urlsafe_b64encode(b).decode()}
+        forms |= {f.rstrip("=") for f in list(forms)}
+        return sorted({f.lower() for f in forms if len(f) >= 16}, key=len, reverse=True)
 
-        def hits(text):
-            if token and token in text:
-                return "ランナー自身の gh のトークン"
-            for what, rx in shapes:
-                if rx.search(text):
+    @staticmethod
+    def unescape(text):
+        """JSON・JS の文字の逃がし（\\uXXXX・\\xHH）を戻す。"""
+        text = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text)
+        return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), text)
+
+    def secret_kind(self, text):
+        """text に秘密があれば、その種類（秘密そのものは返さない）。"""
+        for v in (text, self.unescape(text)):
+            low = v.lower()
+            if any(f in low for f in self.token_forms()):
+                return "ランナー自身の gh のトークン（形を変えたものも）"
+            for what, rx in self.SECRET_SHAPES:
+                if re.search(rx, v, re.I):
                     return what
-            return None
+        return None
+
+    def redact(self, text):
+        """GitHub に送る文から秘密を伏せる（隔離のコメント・PR の本文・題など）。"""
+        if not isinstance(text, str) or not text:
+            return text
+        out = self.unescape(text) if self.unescape(text) != text and self.secret_kind(text) else text
+        for f in self.token_forms():
+            out = re.sub(re.escape(f), self.MASK, out, flags=re.I)
+        for _, rx in self.SECRET_SHAPES:
+            out = re.sub(rx, self.MASK, out, flags=re.I)
+        return out
+
+    def blob(self, rev, path, limit=20 * 1024 * 1024):
+        """そのときのファイルの中身（バイト）。gzip ならほどいたものも足す。無ければ b""。"""
+        r = subprocess.run(["git", "cat-file", "blob", f"{rev}:{path}"], cwd=self.work, capture_output=True,
+                           env=self.git_env())
+        out = r.stdout if r.returncode == 0 else b""
+        data = (out.encode("utf-8", "replace") if isinstance(out, str) else (out or b""))[:limit]
+        if data[:2] == b"\x1f\x8b":
+            import gzip
+            import zlib
+            try:
+                data += b"\n" + zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(data, limit)
+            except Exception:
+                pass
+        return data
+
+    def find_secrets(self, base):
+        """ブランチで足した・変えたファイルに秘密が無いか。見つけた (ファイル, 行, 種類) の一覧。秘密そのものは返さない。
+        差分ではなくファイルの中身を直接読む（.gitattributes の -diff・バイナリ・gzip でも見える）。
+        ファイルの名前（フォルダの名前をつないだものも）も見る。名前に秘密があれば、名前は返さない。"""
         found = []
         for st, path in self.diff_rows(f"{base}...HEAD"):
-            if st.startswith("A"):
-                w = hits(path)
+            if st.startswith("D"):
+                continue
+            name_hit = self.secret_kind(path) or self.secret_kind(path.replace("/", ""))
+            if name_hit:
+                found.append((None, 0, name_hit))
+            new = self.blob("HEAD", path).decode("utf-8", "replace").split("\n")
+            old = set(self.blob(base, path).decode("utf-8", "replace").split("\n")) if st.startswith("M") else set()
+            for i, line in enumerate(new, 1):
+                if line in old:
+                    continue
+                w = self.secret_kind(line)
                 if w:
-                    found.append((None, 0, w))   # 名前そのものに秘密がある：名前は返さない（どこにも書かない）
-        out = self.sh(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0", f"{base}...HEAD"]).stdout
-        cur, line = None, 0
-        for raw in out.splitlines():
-            if raw.startswith("+++ "):
-                t = raw[4:]
-                cur = t[2:] if t.startswith("b/") else (None if t == "/dev/null" else t.strip('"'))
-                continue
-            m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)", raw)
-            if m:
-                line = int(m.group(1))
-                continue
-            if raw.startswith("+") and not raw.startswith("+++"):
-                w = hits(raw[1:])
-                if w and cur:
-                    found.append((None if hits(cur) else cur, line, w))
-                line += 1
+                    found.append((None if name_hit else path, i, w))
+                    break
         return found
 
     def ask(self, role, n, issue, note):
