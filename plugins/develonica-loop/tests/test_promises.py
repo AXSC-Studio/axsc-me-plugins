@@ -2,9 +2,12 @@
 
 走らせ方：python3 -m unittest discover -s plugins/develonica-loop/tests -p "test_*.py" -v
 
-約束とは、agents/*.md と skills/*/SKILL.md の `- NG:` で始まる行のこと。
+約束とは、agents/*.md と skills/*/SKILL.md の `- NG:` で始まる行のこと。ただし
+見出しがちょうど「Declared, not enforced yet┊宣言だけ（まだ強制していない）」の節（次の同じ深さ以上の見出しまで）の行は、
+約束ではないので数えない。
 その1つずつに、PROMISES.md の表の行（Promise／Enforced at／Test）がちょうど1つあり、
 強制の場所のファイルとテストが本当にあることを数える。
+AC6（止めているコードを壊すとテストが落ちる）は、オーディンが写しで確かめるので、ここでは数えない。
 
 - test_ACn_* （本物）：plugin の本物のファイルを数える
 - test_ACn_checker_* （物差しの自己テスト）：わざと壊した見本を、同じ数え方が不合格にできるかを確かめる
@@ -19,6 +22,8 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 HEADER = ("Promise", "Enforced at", "Test")
+DECLARED = "Declared, not enforced yet┊宣言だけ（まだ強制していない）"
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 KINDS = ("hook", "runner", "tools")
 NG_PREFIX = "- NG:"
 NG_LINE = re.compile(r"^- NG:\s*(.*?)\s+— enforced: (hook|runner|tools) (\S+)$")
@@ -69,17 +74,29 @@ def unquote(cell):
     return cell.replace("`", "").strip()
 
 
+def promise_lines(text):
+    """`- NG:` で始まる行のうち、「宣言だけ」の節の外にあるもの。"""
+    out, declared_level = [], None
+    for ln in text.split("\n"):
+        ln = ln.rstrip("\r")
+        h = HEADING.match(ln)
+        if h:
+            level = len(h.group(1))
+            if declared_level is not None and level <= declared_level:
+                declared_level = None
+            if h.group(2) == DECLARED:
+                declared_level = level
+            continue
+        if declared_level is None and ln.startswith(NG_PREFIX):
+            out.append(ln)
+    return out
+
+
 def ng_lines(root):
-    """agents/*.md と skills/*/SKILL.md の `- NG:` の行。[(ファイル, 行)]"""
+    """agents/*.md と skills/*/SKILL.md の約束の行（`- NG:`。「宣言だけ」の節は除く）。[(ファイル, 行)]"""
     root = Path(root)
     files = sorted((root / "agents").glob("*.md")) + sorted((root / "skills").glob("*/SKILL.md"))
-    out = []
-    for f in files:
-        for ln in f.read_text(encoding="utf-8").split("\n"):
-            ln = ln.rstrip("\r")
-            if ln.startswith(NG_PREFIX):
-                out.append((f.relative_to(root).as_posix(), ln))
-    return out
+    return [(f.relative_to(root).as_posix(), ln) for f in files for ln in promise_lines(f.read_text(encoding="utf-8"))]
 
 
 def ng_key(line):
@@ -204,7 +221,7 @@ def problems_ac3(root):
     out = []
     for s in skills:
         rel = s.relative_to(root).as_posix()
-        ng = [ln.rstrip("\r") for ln in s.read_text(encoding="utf-8").split("\n") if ln.startswith(NG_PREFIX)]
+        ng = promise_lines(s.read_text(encoding="utf-8"))
         if not ng:
             out.append(f"{rel}：- NG: の行が無い")
         for ln in ng:
@@ -431,6 +448,49 @@ class Checker(unittest.TestCase):
         self.assertEqual(problems_ac4(self.root), [])
         self.edit("agents/pam.md", "tools: Read, Grep", "tools: Read, Bash(ls *)")
         self.assertNotEqual(problems_ac4(self.root), [])
+
+    # 「宣言だけ」の節
+    DECL = "\n## Declared, not enforced yet┊宣言だけ（まだ強制していない）\n- NG: 本当は止めていない — enforced: hook hooks/guard.py\n- NG: 末尾の無い行\n"
+
+    def test_AC2_checker_declared_section_is_not_a_promise(self):
+        self.edit("agents/pam.md", "- NG: 順番を決める — enforced: runner scripts/runner.py\n",
+                  "- NG: 順番を決める — enforced: runner scripts/runner.py\n" + self.DECL)
+        self.edit("skills/a/SKILL.md", "— enforced: hook hooks/guard.py\n", "— enforced: hook hooks/guard.py\n" + self.DECL.replace("##", "###"))
+        self.assertEqual(all_gaps(self.root), [])
+
+    def test_AC2_checker_row_for_declared_line_is_orphan(self):
+        self.edit("agents/pam.md", "- NG: 順番を決める — enforced: runner scripts/runner.py\n",
+                  "- NG: 順番を決める — enforced: runner scripts/runner.py\n" + self.DECL)
+        self.edit("PROMISES.md", "| main に push する |",
+                  "| 本当は止めていない | hook hooks/guard.py | tests/test_x.py::test_free |\n| main に push する |")
+        self.assertNotEqual(problems_ac2(self.root), [])
+
+    def test_AC2_checker_declared_section_ends_at_next_heading(self):
+        for nxt in ("## Receives┊受け取る", "# Top"):
+            with self.subTest(next=nxt):
+                self.setUp()
+                self.edit("agents/pam.md", "- NG: 順番を決める — enforced: runner scripts/runner.py\n",
+                          "- NG: 順番を決める — enforced: runner scripts/runner.py\n" + self.DECL + nxt +
+                          "\n- NG: 節の外の約束 — enforced: runner scripts/runner.py\n")
+                self.assertNotEqual(problems_ac2(self.root), [], "宣言だけの節の後ろの NG の行を数えていない")
+
+    def test_AC2_checker_declared_section_continues_through_deeper_heading(self):
+        self.edit("agents/pam.md", "- NG: 順番を決める — enforced: runner scripts/runner.py\n",
+                  "- NG: 順番を決める — enforced: runner scripts/runner.py\n" + self.DECL + "### 小見出し\n- NG: まだ宣言だけ\n")
+        self.assertEqual(all_gaps(self.root), [])
+
+    def test_AC2_checker_near_miss_declared_heading_still_counts(self):
+        for head in ("## Declared, not enforced yet", "## 宣言だけ（まだ強制していない）", "## Declared, not enforced yet ┊ 宣言だけ（まだ強制していない）",
+                     "Declared, not enforced yet┊宣言だけ（まだ強制していない）"):
+            with self.subTest(head=head):
+                self.setUp()
+                self.edit("skills/a/SKILL.md", "— enforced: hook hooks/guard.py\n",
+                          "— enforced: hook hooks/guard.py\n" + self.DECL.replace("## Declared, not enforced yet┊宣言だけ（まだ強制していない）", head))
+                self.assertNotEqual(all_gaps(self.root), [])
+
+    def test_AC3_checker_skill_with_only_declared_lines_has_no_promise(self):
+        self.put("skills/a/SKILL.md", "---\nname: s\ndescription: d\n---\n# s\n" + self.DECL)
+        self.assertNotEqual(problems_ac3(self.root), [])
 
     # AC5
     def test_AC5_checker_counts_every_gap(self):
