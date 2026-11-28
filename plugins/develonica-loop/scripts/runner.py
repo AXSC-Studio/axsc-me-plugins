@@ -77,16 +77,6 @@ class Fatal(Exception):
     pass
 
 
-# 役を起こすときの Claude Code の砂場（OS の柵）。書けるのは作業フォルダ（claude を起こす cwd）だけ。
-#   failIfUnavailable：砂場が使えなければ Claude Code が起動しない（砂場なしでは決して走らせない）
-#   allowUnsandboxedCommands=false：AI が dangerouslyDisableSandbox で砂場の外にやり直すのを無視させる
-#   excludedCommands=[]：砂場の外で走るコマンドを作らない
-#   autoAllowBashIfSandboxed=false：砂場の中でも、Bash は --allowedTools の一覧のものだけ
-SANDBOX_SETTINGS = {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
-                                "autoAllowBashIfSandboxed": False, "excludedCommands": []}}
-SANDBOX_TOOL = {"darwin": "sandbox-exec", "linux": "bwrap"}   # Claude Code の砂場が使う OS の道具
-
-
 def agent_body(role):
     """役の指示の本文を agents/ の人格のファイルから読む（先頭の frontmatter は外す）。
     読めないとき（役に人格が無い・ファイルが無い・frontmatter が閉じていない）は、その Issue の失敗ではなく
@@ -307,10 +297,19 @@ class Loop:
         return None, waiting
 
     # ---------- AI の役 ----------
+    # 役を起こすときの Claude Code の砂場（OS の柵）。書けるのは作業フォルダ（claude を起こす cwd）だけ。
+    #   failIfUnavailable：砂場が使えなければ Claude Code が起動しない（砂場なしでは決して走らせない）
+    #   allowUnsandboxedCommands=false：AI が dangerouslyDisableSandbox で砂場の外にやり直すのを無視させる
+    #   excludedCommands=[]：砂場の外で走るコマンドを作らない
+    #   autoAllowBashIfSandboxed=false：砂場の中でも、Bash は --allowedTools の一覧のものだけ
+    SANDBOX_SETTINGS = {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+                                    "autoAllowBashIfSandboxed": False, "excludedCommands": []}}
+    SANDBOX_TOOL = {"darwin": "sandbox-exec", "linux": "bwrap"}   # Claude Code の砂場が使う OS の道具
+
     def need_sandbox(self, role):
         """この機械で OS の砂場が使えなければ、役を起こさずに全体を止める（理由を言う）。"""
         plat = "darwin" if sys.platform == "darwin" else ("linux" if sys.platform.startswith("linux") else sys.platform)
-        tool = SANDBOX_TOOL.get(plat)
+        tool = self.SANDBOX_TOOL.get(plat)
         if tool is None:
             raise Fatal(f"この OS（{sys.platform}）では Claude Code の砂場が使えないので、{role} を起こさない（砂場なしでは走らせない）")
         if shutil.which(tool) is None:
@@ -322,7 +321,7 @@ class Loop:
         self.need_sandbox(role)
         cmd = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(self.c["max_turns"]),
                "--permission-mode", "acceptEdits", "--setting-sources", "project", "--strict-mcp-config",
-               "--settings", json.dumps(SANDBOX_SETTINGS),
+               "--settings", json.dumps(self.SANDBOX_SETTINGS),
                "--plugin-dir", str(PLUGIN), "--allowedTools", *self.c["tools"]]
         allow = [p.format(n=n) for p in self.c["allow"][role]]
         # 役の AI の子プロセス（Bash・テスト）からは git・gh の認証を見えなくする。claude 自身のログインは HOME に残す
