@@ -6,7 +6,7 @@ Turn labeled GitHub Issues into merged PRs while you sleep — with the stop but
 
 > Experimental (0.2.x). Dogfooded on a private test app first.
 
-> **Renamed from `develonica-loop`** in 0.2.7┊0.2.7 で旧名から `development-loop` に名前を変えた。前の名前で入れた人は、マーケットプレイスが新しい名前に移す
+> **Renamed from develonica-loop to `development-loop`** in 0.2.7. If you installed it under the old name, the marketplace moves you to the new one.
 
 ## Install
 
@@ -94,6 +94,8 @@ MIT
 ラベルを付けた GitHub の Issue を、寝ているあいだにマージ済みの PR にします。止めるボタンは、モデルの外が持ちます。
 
 > 試験中（0.2.x）。まず、人に見せないテスト用のアプリで使って確かめています。
+
+> 0.2.7 で、旧名から `development-loop` に名前を変えた。前の名前で入れた人は、マーケットプレイスが新しい名前に移す。
 
 ### 入れ方
 
