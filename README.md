@@ -6,18 +6,20 @@ Claude Code plugins by Develonica (Axla Inc.) for **loop engineering**: GitHub I
 
 > **Status: experimental (0.x).** We dogfood this on our own repositories first. Names and behavior may change.
 
+> **Renamed from `develonica-loop`** in 0.2.7┊0.2.7 で旧名から `development-loop` に名前を変えた。前の名前で入れた人は、マーケットプレイスが新しい名前に移す
+
 ## Install
 
 ```bash
 claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install develonica-loop@develonica-io-plugins --scope project
+claude plugin install development-loop@develonica-io-plugins --scope project
 ```
 
 ## Plugins
 
 | Plugin | What it does |
 |---|---|
-| [develonica-loop](plugins/develonica-loop) | The runner takes `loop:ready` Issues one by one. A `definer` writes failing tests first (RED is checked by machine), an `executor` builds, a **machine judge** and **GitHub required checks** decide, and the runner merges only into a ruleset-protected `main`, and only when `merge.auto` is `true` (the default is `false`). Hooks block irreversible actions. |
+| [development-loop](plugins/development-loop) | The runner takes `loop:ready` Issues one by one. A `definer` writes failing tests first (RED is checked by machine), an `executor` builds, a **machine judge** and **GitHub required checks** decide, and the runner merges only into a ruleset-protected `main`, and only when `merge.auto` is `true` (the default is `false`). Hooks block irreversible actions. |
 
 ## Design in one line
 
@@ -39,14 +41,14 @@ Develonica（Axla Inc.）が作る、Claude Code のプラグイン集です。�
 
 ```bash
 claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install develonica-loop@develonica-io-plugins --scope project
+claude plugin install development-loop@develonica-io-plugins --scope project
 ```
 
 ### プラグイン
 
 | プラグイン | 何をするか |
 |---|---|
-| [develonica-loop](plugins/develonica-loop) | ランナーが `loop:ready` の Issue を1つずつ取る。まず `definer` が、落ちるテストを書く（RED かどうかは機械が確かめる）。次に `executor` が作る。**機械の判定**と **GitHub の必須チェック**が合否を決める。ランナーは、ruleset で守られた `main` にだけ、しかも `merge.auto` が `true` のときだけマージする（初期設定は `false`）。取り消せない操作は Hook が止める。 |
+| [development-loop](plugins/development-loop) | ランナーが `loop:ready` の Issue を1つずつ取る。まず `definer` が、落ちるテストを書く（RED かどうかは機械が確かめる）。次に `executor` が作る。**機械の判定**と **GitHub の必須チェック**が合否を決める。ランナーは、ruleset で守られた `main` にだけ、しかも `merge.auto` が `true` のときだけマージする（初期設定は `false`）。取り消せない操作は Hook が止める。 |
 
 ### 設計をひとことで
 
