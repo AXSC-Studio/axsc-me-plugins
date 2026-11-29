@@ -98,7 +98,10 @@ class AC2PluginFolder(unittest.TestCase):
         self.assertTrue(path.is_file(), f"{path.relative_to(REPO)} が無い")
         pj = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(pj.get("name"), NEW)
-        self.assertEqual(pj.get("version"), "0.2.7")
+        # 名前を変えたときに版を上げる（0.2.7）。そのあとの公開（0.3.0 など）でも落ちないよう、数として比べる
+        v = pj.get("version")
+        self.assertRegex(str(v), r"^\d+\.\d+\.\d+$", f"版が 数.数.数 の形でない：{v!r}")
+        self.assertGreaterEqual(tuple(int(x) for x in v.split(".")), (0, 2, 7), f"版が 0.2.7 より小さい：{v}")
 
     def test_AC2_old_folder_does_not_exist(self):
         self.assertFalse(OLD_PLUGIN.exists(), f"古いフォルダ plugins/{OLD}/ が残っている")
