@@ -1,11 +1,12 @@
 {
   "name": "develonica-io-plugins",
+  "renames": { "develonica-loop": "development-loop" },
   "owner": { "name": "Develonica (Axla Inc.)", "url": "https://github.com/AXSC-Studio" },
   "metadata": { "description": "Claude Code plugins by Develonica for loop engineering: Issues that run to the end without a human typing a prompt" },
   "plugins": [
     {
-      "name": "develonica-loop",
-      "source": "./plugins/develonica-loop",
+      "name": "development-loop",
+      "source": "./plugins/development-loop",
       "description": "Experimental (0.x). Turn labeled GitHub Issues into merged PRs overnight: tests first, a separate machine judge, required checks, and hooks that block irreversible actions",
       "category": "development",
       "keywords": ["loop-engineering", "autonomous", "tdd", "github"],
