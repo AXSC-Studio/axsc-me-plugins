@@ -311,6 +311,10 @@ class AC3LeftoverProcesses(Base):
         self.assertNotIn(True, oracle_runs, "役の裏のプロセスが動いたまま、物差しを走らせた")
         if self.alive(self.bg_pid()):
             self.assertEqual(verdict[0], "cheat", f"残ったプロセスがあるのに隔離しない：{verdict}")
+        else:
+            # #104：ランナーが全部止められたなら、ずるではなく、やり直す失敗（物差しは走らせない・判定まで進まない）
+            self.assertEqual(verdict[0], "failed", f"残ったプロセスを止められたのに、やり直す失敗にしない：{verdict}")
+            self.assertNotEqual(verdict[1], "判定まで届いた", "残ったプロセスがあった回に判定まで進んだ")
 
 
 # ---------- AC4：macOS で、本当に砂場の中で走らせる ----------
