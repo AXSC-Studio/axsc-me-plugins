@@ -61,19 +61,19 @@ Row numbers follow the table above.
 | 11 | `agents/pam-order.md` |
 | 12 | `agents/pam-order.md` |
 | 13 | `agents/pam-order.md` |
-| 14 | `skills/loop-issue/SKILL.md` |
-| 15 | `skills/loop-issue/SKILL.md` |
-| 16 | `skills/loop-issue/SKILL.md` |
-| 17 | `skills/loop-issue/SKILL.md` |
-| 18 | `skills/loop-report/SKILL.md` |
-| 19 | `skills/loop-run/SKILL.md` |
-| 20 | `skills/loop-run/SKILL.md` |
-| 21 | `skills/loop-run/SKILL.md` |
-| 22 | `skills/loop-run/SKILL.md` |
-| 23 | `skills/loop-setup/SKILL.md` |
-| 24 | `skills/loop-setup/SKILL.md` |
-| 25 | `skills/loop-issue/SKILL.md` |
-| 26 | `skills/loop-run/SKILL.md` |
+| 14 | `skills/issue/SKILL.md` |
+| 15 | `skills/issue/SKILL.md` |
+| 16 | `skills/issue/SKILL.md` |
+| 17 | `skills/issue/SKILL.md` |
+| 18 | `skills/report/SKILL.md` |
+| 19 | `skills/run/SKILL.md` |
+| 20 | `skills/run/SKILL.md` |
+| 21 | `skills/run/SKILL.md` |
+| 22 | `skills/run/SKILL.md` |
+| 23 | `skills/setup/SKILL.md` |
+| 24 | `skills/setup/SKILL.md` |
+| 25 | `skills/issue/SKILL.md` |
+| 26 | `skills/run/SKILL.md` |
 
 ## Gaps today
 No row is without a test.
