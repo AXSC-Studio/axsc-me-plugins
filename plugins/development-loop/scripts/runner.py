@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -307,6 +308,7 @@ class Loop:
         # $TMPDIR に書ける役の砂場から書けてしまう。作業のフォルダ（loop/state/work）の外なので、役からは書けない）
         self.jail = Path(tempfile.mkdtemp(prefix="loop-home-", dir=str(self.state)))
         self.cur = None
+        self.runner_errors = {}   # この実行の中で、Issue ごとのランナーの例外の数（覚えておかない：#105）
 
     # ---------- 小さな道具 ----------
     def no_hooks_dir(self):
@@ -1744,6 +1746,38 @@ class Loop:
             return ("failed", why), spent
         return ("achieved", f"PR #{pr} を merge" + ("（すでにできていた。物差しだけ足した）" if already else "")), spent
 
+    def runner_error(self, n, e):
+        """ランナー側の想定外の例外（#105）。Issue の失敗には数えない（tries・consecutive_isolated は変えない）。
+        原因（種類・伏せたメッセージ・traceback の最後の40行）を failures に残し、ready に戻す。
+        1回の実行で同じ Issue が2回当たったら、ランナーの不具合として人の待ちにする。"""
+        L = self.c["labels"]
+        rec = self.st["issues"].setdefault(str(n), {"tries": 0, "note": "", "definer_sha": "", "status": ""})
+        if rec.get("status") == "running":   # この試みで足した1回を戻す
+            rec["tries"] = max(0, rec.get("tries", 0) - 1)
+        self.runner_errors[n] = self.runner_errors.get(n, 0) + 1
+        kind = type(e).__name__
+        message = self.redact(str(e))
+        tb = "".join(traceback.format_exception(type(e), e, e.__traceback__)).splitlines()[-40:]
+        tb = self.redact("\n".join(tb))
+        self.log("failures", issue=n, cause="runner_error", type=kind, message=message, traceback=tb,
+                 tries=rec["tries"], count=self.runner_errors[n])
+        short = f"ランナーの例外（{kind}）：{message[-800:]}"
+        rec["note"] = short[:1500]
+        if self.runner_errors[n] >= 2:
+            status = "human"
+            self.label(n, add=L["human"], remove=L["running"])
+            self.comment(n, f"development-loop：ランナーの不具合で、この実行の中で {self.runner_errors[n]} 回止まりました。"
+                            f"Issue の失敗としては数えていません。ランナーを直してから ready に戻してください。\n\n"
+                            f"最後の例外（{kind}）：\n```\n{message[-1500:]}\n```")
+        else:
+            status = "retry"
+            self.label(n, add=L["ready"], remove=L["running"])
+        rec["status"] = status
+        self.log("runs", issue=n, outcome="runner_error", why=short[:300], tries=rec["tries"], human_inputs=0,
+                 minutes=0.0, usd_estimate=0.0, pr=rec.get("pr"))
+        self.save()
+        self.say(f"#{n} → runner_error（{status}）{short[:120]}")
+
     def finish(self, n, verdict, spent):
         L = self.c["labels"]
         rec = self.st["issues"][str(n)]
@@ -1861,8 +1895,9 @@ class Loop:
                     self.st["issues"][str(n)]["tries"] -= 1
                     self.save()
                     self.log("trace", kind="stop", why=str(e), issue=n); self.say(f"全体を止めて人に上げる：{e}"); return 2
-                except Exception as e:  # ランナー側の想定外。Issue の失敗として数え、残りを回す
-                    verdict, spent = ("failed", f"ランナーの例外：{str(e)[-800:]}"), {"minutes": 0.0, "usd": 0.0}
+                except Exception as e:  # ランナー側の想定外。Issue の失敗には数えず、原因を残して残りを回す（#105）
+                    self.runner_error(n, e)
+                    continue
                 self.finish(n, verdict, spent)
         finally:
             shutil.rmtree(self.jail, ignore_errors=True)
