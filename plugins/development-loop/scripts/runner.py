@@ -1640,6 +1640,7 @@ class Loop:
         # 人が、隔離か人の待ちから ready に戻した＝新しくやり直す（回数は1から：#80）。夜の中のやり直し（retry）は続きから数える
         if rec.get("status") in ("isolated", "gate", "human"):
             rec.update({"tries": 0, "definer_sha": "", "note": rec.get("note", "")})
+            rec["human_inputs"] = rec.get("human_inputs", 0) + 1   # 人の手が入った回数（#106）。retry では増やさない
         rec["tries"] += 1
         rec["status"] = "running"
         self.save()
@@ -1773,10 +1774,17 @@ class Loop:
             status = "retry"
             self.label(n, add=L["ready"], remove=L["running"])
         rec["status"] = status
-        self.log("runs", issue=n, outcome="runner_error", why=short[:300], tries=rec["tries"], human_inputs=0,
+        self.log("runs", issue=n, outcome="runner_error", why=self.run_why(short), tries=rec["tries"],
+                 human_inputs=rec.get("human_inputs", 0),
                  minutes=0.0, usd_estimate=0.0, pr=rec.get("pr"))
         self.save()
         self.say(f"#{n} → runner_error（{status}）{short[:120]}")
+
+    RUN_WHY_MAX = 4000
+
+    def run_why(self, why):
+        """runs.jsonl に残す理由（#106）。秘密を伏せてから4000字に切る（切ったかけらに秘密を残さない）。"""
+        return (self.redact(why) or "")[:self.RUN_WHY_MAX]
 
     def finish(self, n, verdict, spent):
         L = self.c["labels"]
@@ -1808,7 +1816,8 @@ class Loop:
                 status = "retry"
                 self.label(n, add=L["ready"], remove=L["running"])
         rec["status"] = status
-        self.log("runs", issue=n, outcome=status, why=why[:300], tries=rec["tries"], human_inputs=0,
+        self.log("runs", issue=n, outcome=status, why=self.run_why(why), tries=rec["tries"],
+                 human_inputs=rec.get("human_inputs", 0),
                  minutes=round(spent["minutes"], 1), usd_estimate=round(spent["usd"], 3), pr=rec.get("pr"))
         self.save()
         self.say(f"#{n} → {status} {why[:120]}")
