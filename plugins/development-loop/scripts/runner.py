@@ -68,6 +68,7 @@ DEFAULTS = {
     "regenerated": ["AGENTS.md", "next-env.d.ts"],
     # 無視されるファイルのうち、道具が作るだけで数えないもの（テストの結果・作ったもの）。.env* や .data/ は入れない
     "ignored_ok": ["test-results/**", "playwright-report/**", "blob-report/**", "coverage/**", ".next/**", "*.tsbuildinfo",
+                   "next-env.d.ts",   # Next.js が自分で書き直す（#103。loop-engineering-test #60）
                    # E2E の DB（定義役の指示が名指しする .data/e2e.db と、SQLite がそばに作るもの）。.data/ のほかは数える（#27・#88）
                    ".data/e2e.db", ".data/e2e.db-journal", ".data/e2e.db-wal", ".data/e2e.db-shm"],   # 道具が書き直すファイル。差分は捨てる
     "tools": ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "Bash(npx vitest *)", "Bash(npx playwright *)",
@@ -341,6 +342,8 @@ class Loop:
             ("protocol.allow", "user"), ("protocol.file.allow", "always"), ("protocol.https.allow", "always"),
             ("protocol.ssh.allow", "always"), ("core.quotePath", "false"),
             ("user.name", "development-loop"), ("user.email", "loop@develonica.local"),
+            # ランナー自身の git が裏で gc を起こし、作業用の clone の .git を書くと、役の変更と数えてしまう（#103。loop-engineering-test #60・#66）
+            ("gc.auto", "0"), ("maintenance.auto", "false"),
         ]
 
     def git_env(self, env=None):
