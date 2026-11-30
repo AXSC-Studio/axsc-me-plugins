@@ -7,7 +7,7 @@
     {
       "name": "development-loop",
       "source": "./plugins/development-loop",
-      "description": "Experimental (0.x). Turn labeled GitHub Issues into merged PRs overnight: tests first, a separate machine judge, required checks, and hooks that block irreversible actions",
+      "description": "Experimental (0.x). Turn labeled GitHub Issues into PRs that passed a machine judge overnight, and merge them only when you turn automatic merge on: tests first, a separate machine judge, an OS sandbox for every role's Bash commands, required checks, and hooks that block irreversible actions",
       "category": "development",
       "keywords": ["loop-engineering", "autonomous", "tdd", "github"],
       "author": { "name": "Develonica (Axla Inc.)", "url": "https://github.com/AXSC-Studio" }

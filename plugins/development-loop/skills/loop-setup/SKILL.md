@@ -8,7 +8,8 @@ description: Set up a repository so development-loop can run its Issues unattend
 順番が大事です。**判定と柵が先、起こす仕組みは最後**。
 
 1. `loop/config.json` を作る（`${CLAUDE_PLUGIN_ROOT}/templates/config.json` を写し、`repo` を `OWNER/REPO` に）。`loop/state/` は `.gitignore` に入れる
-2. `loop/ci-guard.sh` を置く（`templates/ci-guard.sh`）。CI に `loop-guard` という名前の job を作り、PR で `bash loop/ci-guard.sh origin/main` を走らせる
+2. `loop/ci-guard.sh` を置く（`templates/ci-guard.sh`）。CI に `loop-guard` という名前の job を作る。PR では、PR の中の版ではなく、main にある版を写してから走らせる（PR の中の版を走らせると、PR が柵を書き換えられる）。`origin/main` を fetch しておき、`BASE=main` として：
+   `git show "origin/${BASE}:loop/ci-guard.sh" > "$RUNNER_TEMP/ci-guard.sh" && bash "$RUNNER_TEMP/ci-guard.sh" "origin/${BASE}"`
 3. CI に `check`（lint・型・単体と受け入れのテスト）と `e2e`（Playwright）の job を作る。job の名前は ruleset の必須チェックの名前と同じにする
 4. ラベルを作る：`loop:ready` `loop:running` `loop:done` `loop:isolated` `loop:human`
 5. **人間ゲート**：main に ruleset を入れる（`templates/ruleset.json`：PR 必須・必須チェック3つ・force push と削除の禁止）。

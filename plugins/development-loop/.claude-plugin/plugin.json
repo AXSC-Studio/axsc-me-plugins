@@ -1,8 +1,8 @@
 {
   "name": "development-loop",
   "displayName": "Development Loop",
-  "version": "0.2.7",
-  "description": "Run GitHub Issues to merge with no human prompts: Analy (definer) writes failing tests first, Akito (executor) builds, a machine judge and GitHub required checks decide; Pam proposes an order and Audin (auditor) attacks. Four personas live in agents/. Hooks fence off irreversible actions.",
+  "version": "0.3.0",
+  "description": "Turn labeled GitHub Issues into PRs that passed a machine judge, with no human prompts, and merge them only when you turn automatic merge on. Analy (definer) writes failing tests first and Akito (executor) builds, with their Bash commands inside the OS sandbox; the runner's judge and GitHub's ruleset hold the stop button. Pam proposes an order and Audin (auditor) attacks. Four personas live in agents/. Hooks fence off irreversible actions.",
   "author": { "name": "Develonica (Axla Inc.)", "url": "https://github.com/AXSC-Studio" },
   "homepage": "https://github.com/AXSC-Studio/develonica-io-plugins",
   "repository": "https://github.com/AXSC-Studio/develonica-io-plugins",

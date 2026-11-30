@@ -2,7 +2,7 @@
 
 **English** | [日本語](#日本語)
 
-Claude Code plugins by Develonica (Axla Inc.) for **loop engineering**: GitHub Issues that run to a merged PR without a human typing a prompt.
+Claude Code plugins by Develonica (Axla Inc.) for **loop engineering**: GitHub Issues that run, without a human typing a prompt, to a PR that passed a machine judge — merged only when you turn automatic merge on.
 
 > **Status: experimental (0.x).** We dogfood this on our own repositories first. Names and behavior may change.
 
@@ -33,7 +33,7 @@ MIT
 
 ## 日本語
 
-Develonica（Axla Inc.）が作る、Claude Code のプラグイン集です。ねらいは **ループエンジニアリング**。人がプロンプトを打たなくても、GitHub の Issue がマージされた PR まで回ることです。
+Develonica（Axla Inc.）が作る、Claude Code のプラグイン集です。ねらいは **ループエンジニアリング**。人がプロンプトを打たなくても、GitHub の Issue が、機械の判定を通った PR まで回ることです。マージするのは、自動マージを入れたときだけです。
 
 > **いまの状態：試験中（0.x）。** まず自分たちのリポジトリで使って確かめます。名前や動きは変わることがあります。
 
