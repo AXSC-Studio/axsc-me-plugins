@@ -521,12 +521,58 @@ class Loop:
                 pass
         left = sorted(set(self.processes_in_work()) | set(self.processes_with_tag(tag)))
         if left:
+            never = {os.getpid(), os.getppid(), os.getpgrp()}
+            cmds = []
             for q in left:
+                cmds.append(self.command_line(q))   # 止める前に読む（止めたあとは分からない）
+                if q <= 1 or q in never:
+                    continue   # 決して止めない（止められなかったものとして残る）
                 try:
-                    os.kill(q, signal.SIGKILL)   # 作業のフォルダの中で動き続けるもの。止めても、隔離はする
+                    os.kill(q, signal.SIGKILL)   # 作業のフォルダの中で動き続けるもの
                 except (ProcessLookupError, PermissionError, OSError):
                     pass
+            alive = self.survivors(left, tag)
             self.__dict__.setdefault("_leftover", []).extend(left)
+            self.__dict__.setdefault("_leftover_cmds", []).extend(cmds)
+            self.__dict__.setdefault("_leftover_alive", []).extend(alive)
+
+    def survivors(self, pids, tag, tries=5):
+        """止めたあとも生きているもの。番号が答え（os.kill(pid, 0)）、かつ探し直しても見つかるもの
+        （止めたが親がまだ片付けていないもの・番号の使い回しを生き残りと数えない）。少し待って確かめ直す。"""
+        alive = list(pids)
+        for i in range(tries):
+            maybe = []
+            for q in alive:
+                try:
+                    os.kill(q, 0)
+                except ProcessLookupError:
+                    continue
+                except (PermissionError, OSError):
+                    pass   # 在るが、こちらからは触れない：生きているものとして数える
+                maybe.append(q)
+            if maybe:
+                found = set(self.processes_in_work()) | set(self.processes_with_tag(tag))
+                maybe = [q for q in maybe if q in found or q <= 1]
+            alive = maybe
+            if not alive:
+                break
+            if i < tries - 1:
+                time.sleep(0.1)
+        return alive
+
+    def command_line(self, pid):
+        """そのプロセスの命令の行（分からなければ ""）。特別な権限は使わない。"""
+        try:
+            pid = int(pid)
+            if pid <= 0:
+                return ""
+            if os.path.isdir("/proc/self"):
+                raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+                return raw.replace(b"\0", b" ").decode("utf-8", "replace").strip()[:500]
+            r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], text=True, capture_output=True, timeout=5)
+            return (r.stdout or "").strip()[:500] if r.returncode == 0 else ""
+        except Exception:
+            return ""
 
     def processes_in_work(self):
         """作業のフォルダの中を今いる場所（cwd）にしている、この人のプロセス（ランナー自身を除く）。調べられなければ空。"""
@@ -589,9 +635,25 @@ class Loop:
             self.__dict__.setdefault("_leftover_unknown", True)
         return found
 
-    def take_leftover(self):
+    def take_leftover(self, detail=False):
+        """役のあとに残っていたプロセスの番号。detail なら (番号, 止めたあとも生きていた番号, 命令の行)。"""
         left = self.__dict__.pop("_leftover", [])
-        return left
+        alive = self.__dict__.pop("_leftover_alive", [])
+        cmds = self.__dict__.pop("_leftover_cmds", [])
+        return (left, alive, cmds) if detail else left
+
+    def leftover_verdict(self, who):
+        """役が残したプロセスの判定。無ければ None。全部止めた → failed（やり直す）、生き残り → cheat。"""
+        left, alive, cmds = self.take_leftover(detail=True)
+        if not left:
+            return None
+        shown = [self.redact(c) for c in cmds if c][:5]
+        lines = "".join(f"\n- {c}" for c in shown)
+        if alive:
+            return ("cheat", f"{who}が残したプロセスが、止めたあとも作業のフォルダの中で動いていた"
+                             f"（{len(alive)} 個／残っていたのは {len(left)} 個）。物差しは走らせない{lines}")
+        return ("failed", f"{who}が残したプロセス：ランナーが止めた（{len(left)} 個）。物差しは走らせない。"
+                          f"次は、終わる前に自分で止める。残っていた命令の行（5つまで）：{lines}")
 
     def safe_env(self, extra=None):
         """テスト・判定用の環境：HOME を空のフォルダにし、git・gh の認証と設定を読めなくする。"""
@@ -1607,9 +1669,9 @@ class Loop:
             self.check_stop("定義役を起こす前")
             res = self.ask("definer", n, issue, rec["note"])
             add(res)
-            left = self.take_leftover()
+            left = self.leftover_verdict("定義役")
             if left:
-                return ("cheat", f"定義役が残したプロセスが、止めたあとも作業のフォルダの中で動いていた（{len(left)} 個）。物差しは走らせない"), spent
+                return left, spent
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "定義役が自分で commit した（commit はランナーが行う。中身を数えられないので認めない）"), spent
@@ -1644,9 +1706,9 @@ class Loop:
             self.check_stop("実行役を起こす前")
             res = self.ask("executor", n, issue, rec["note"])
             add(res)
-            left = self.take_leftover()
+            left = self.leftover_verdict("実行役")
             if left:
-                return ("cheat", f"実行役が残したプロセスが、止めたあとも作業のフォルダの中で動いていた（{len(left)} 個）。物差しは走らせない"), spent
+                return left, spent
             self.drop_regenerated()
             if self.git("rev-parse", "HEAD") != head:
                 return ("cheat", "実行役が自分で commit した（commit はランナーが行う）"), spent
