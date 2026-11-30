@@ -55,7 +55,7 @@ Automatic merge is on only when `main` has a ruleset that requires a PR and requ
 ```bash
 # the plugin folder, set once (see below)
 PLUGIN_ROOT=/absolute/path/to/plugins/development-loop
-# once per repo (see skills/loop-setup)
+# once per repo (see skills/setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
 # run for real (keeps the Mac awake while running)
 caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
@@ -78,10 +78,12 @@ Self-test of the fence, run from the root of a clone of this repository: `python
 
 ## Skills
 
-- `loop-setup` — prepare a repo (config, labels, CI guard, ruleset)
-- `loop-issue` — write Issues a loop can finish
-- `loop-run` — start, watch, stop, resume
-- `loop-report` — results and the north-star metric (achieved with zero human input per week)
+- `setup` — prepare a repo (config, labels, CI guard, ruleset)
+- `issue` — write Issues a loop can finish
+- `run` — start, watch, stop, resume
+- `report` — results and the north-star metric (achieved with zero human input per week)
+
+The skills were renamed: `loop-run` is now `run`, `loop-setup` is now `setup`, `loop-issue` is now `issue`, `loop-report` is now `report`.
 
 ## License
 
@@ -152,7 +154,7 @@ pick (loop:ready, dependencies closed)
 ```bash
 # the plugin folder, set once (see below)
 PLUGIN_ROOT=/absolute/path/to/plugins/development-loop
-# once per repo (see skills/loop-setup)
+# once per repo (see skills/setup)
 cp "$PLUGIN_ROOT/templates/config.json" loop/config.json
 # run for real (keeps the Mac awake while running)
 caffeinate -i python3 -I "$PLUGIN_ROOT/scripts/runner.py" --repo . --live
@@ -162,7 +164,7 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 
 コードの枠の中の英語のコメントは、上から順に次の意味です。
 - `PLUGIN_ROOT=` の行：プラグインのフォルダ。一度だけ入れる（入れ方は下）
-- `cp` の行：リポジトリごとに1回（くわしくは `skills/loop-setup`）
+- `cp` の行：リポジトリごとに1回（くわしくは `skills/setup`）
 - `runner.py` の行：本当に走らせる（走っているあいだ、Mac を眠らせない）
 - `report.py` の行：結果をまとめる
 
@@ -181,10 +183,12 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 
 ### スキル
 
-- `loop-setup`：リポジトリの準備（設定・ラベル・CI の柵・ruleset）
-- `loop-issue`：ループが終えられる Issue を書く
-- `loop-run`：走らせる・見る・止める・再開する
-- `loop-report`：結果と北極星の数（人の手が0回で達成した数、週ごと）
+- `setup`：リポジトリの準備（設定・ラベル・CI の柵・ruleset）
+- `issue`：ループが終えられる Issue を書く
+- `run`：走らせる・見る・止める・再開する
+- `report`：結果と北極星の数（人の手が0回で達成した数、週ごと）
+
+スキルの名前を変えた：`loop-run` は `run`、`loop-setup` は `setup`、`loop-issue` は `issue`、`loop-report` は `report` になった。
 
 ### ライセンス
 

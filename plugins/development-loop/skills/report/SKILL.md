@@ -1,5 +1,5 @@
 ---
-name: loop-report
+name: report
 description: Summarize what the development-loop runner did (achieved, isolated, waiting for a human, retries, minutes) and the north-star metric. Use when someone asks "how did last night's loop go" or wants the loop report. 日本語：ランナーの結果と北極星をまとめる。
 ---
 

@@ -1,5 +1,5 @@
 ---
-name: loop-run
+name: run
 description: Start, watch, stop, and resume the development-loop runner for a repository. Use when someone says "run the loop", "start tonight's loop", "is the loop running", or "stop the loop". 日本語：ランナーを走らせる・見る・止める・再開する。
 ---
 

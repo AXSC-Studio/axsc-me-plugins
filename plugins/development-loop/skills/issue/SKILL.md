@@ -1,5 +1,5 @@
 ---
-name: loop-issue
+name: issue
 description: Write GitHub Issues that a loop can finish without a human (one outcome, narrow scope, numbered acceptance criteria, dependencies). Use when writing or splitting Issues for development-loop. 日本語：ループが人なしで終えられる Issue の書き方。
 ---
 

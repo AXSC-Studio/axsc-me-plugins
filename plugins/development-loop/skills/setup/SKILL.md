@@ -1,5 +1,5 @@
 ---
-name: loop-setup
+name: setup
 description: Set up a repository so development-loop can run its Issues unattended (loop/config.json, labels, CI guard, main ruleset). Use when someone says "set up the loop", "prepare this repo for development-loop", or before the first run. 日本語：リポジトリにループを入れる準備（設定・ラベル・CI の柵・main の ruleset）。
 ---
 
