@@ -13,7 +13,7 @@ description: Set up a repository so development-loop can run its Issues unattend
 4. ラベルを作る：`loop:ready` `loop:running` `loop:done` `loop:isolated` `loop:human`
 5. **人間ゲート**：main に ruleset を入れる（`templates/ruleset.json`：PR 必須・必須チェック3つ・force push と削除の禁止）。
    `gh api repos/OWNER/REPO/rulesets -X POST --input templates/ruleset.json`。これは設定の変更なので、人が行うか、人の明示の許可を得てから行う
-6. プロジェクトの設定でこのプラグインを有効にする：`claude plugin install development-loop@develonica-io-plugins --scope project`
+6. プロジェクトの設定でこのプラグインを有効にする：`claude plugin install development-loop@axsc-me-plugins --scope project`
 7. 確かめる：
    - `python3 -I ${CLAUDE_PLUGIN_ROOT}/tests/guard_selftest.py` が失敗 0 件
    - `gh api repos/OWNER/REPO/rules/branches/main` に `pull_request` と `required_status_checks` が出る

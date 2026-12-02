@@ -21,7 +21,7 @@ RUNNER = PLUGIN / "scripts" / "runner.py"
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_under_test", RUNNER)
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_under_test", RUNNER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

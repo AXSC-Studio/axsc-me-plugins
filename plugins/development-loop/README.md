@@ -11,11 +11,11 @@ Turn labeled GitHub Issues into merged PRs while you sleep — with the stop but
 ## Install
 
 ```bash
-claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install development-loop@develonica-io-plugins --scope project
+claude plugin marketplace add AXSC-Studio/axsc-me-plugins
+claude plugin install development-loop@axsc-me-plugins --scope project
 ```
 
-Or in Claude Code (Claude Code v2.1.275 or later): `/plugin install development-loop --marketplace AXSC-Studio/develonica-io-plugins`
+Or in Claude Code (Claude Code v2.1.275 or later): `/plugin install development-loop --marketplace AXSC-Studio/axsc-me-plugins`
 
 ## How one Issue runs
 
@@ -66,7 +66,7 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 Without `--live`, the runner does a dry run: it shows which Issue it would take next, and changes nothing (`--dry-run` is the same; it cannot be used together with `--live`).
 
 These commands are for a plain terminal, where `${CLAUDE_PLUGIN_ROOT}` is empty (it is set only inside plugin parts such as hooks and skills). So set `PLUGIN_ROOT` once to the plugin folder, as an absolute path:
-- Installed with `claude plugin install`: `~/.claude/plugins/cache/develonica-io-plugins/development-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/develonica-io-plugins/development-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
+- Installed with `claude plugin install`: `~/.claude/plugins/cache/axsc-me-plugins/development-loop/<version>`. Print the newest version with `ls -d ~/.claude/plugins/cache/axsc-me-plugins/development-loop/* | sort -V | tail -1` (`ls` alone sorts as text, so `0.19.0` would come before `0.2.1`).
 - In a clone of this repository: `plugins/development-loop` inside the clone.
 
 Self-test of the fence, run from the root of a clone of this repository: `python3 -I plugins/development-loop/tests/guard_selftest.py`
@@ -102,11 +102,11 @@ MIT
 ### 入れ方
 
 ```bash
-claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install development-loop@develonica-io-plugins --scope project
+claude plugin marketplace add AXSC-Studio/axsc-me-plugins
+claude plugin install development-loop@axsc-me-plugins --scope project
 ```
 
-Claude Code の中からなら（Claude Code v2.1.275 以降）：`/plugin install development-loop --marketplace AXSC-Studio/develonica-io-plugins`
+Claude Code の中からなら（Claude Code v2.1.275 以降）：`/plugin install development-loop --marketplace AXSC-Studio/axsc-me-plugins`
 
 ### Issue 1つの流れ
 
@@ -171,7 +171,7 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 `--live` を付けないと、ランナーはドライランになります。次に取る Issue を見せるだけで、何も変えません（`--dry-run` も同じ。`--live` と一緒には付けられない）。
 
 このコマンドは、ふつうの端末で打つためのものです。端末では `${CLAUDE_PLUGIN_ROOT}` が空になります（この変数が入るのは、Hook やスキルなど、プラグインの部品の中だけ）。だから、プラグインのフォルダを、絶対パスで一度だけ `PLUGIN_ROOT` に入れます。
-- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/develonica-io-plugins/development-loop/<version>`。`ls -d ~/.claude/plugins/cache/develonica-io-plugins/development-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
+- `claude plugin install` で入れたとき：`~/.claude/plugins/cache/axsc-me-plugins/development-loop/<version>`。`ls -d ~/.claude/plugins/cache/axsc-me-plugins/development-loop/* | sort -V | tail -1` で、いちばん新しい版を出す（`ls` だけだと文字の順に並ぶので、`0.19.0` が `0.2.1` より前に出る）。
 - このリポジトリを clone したとき：clone の中の `plugins/development-loop`。
 
 柵の自己テスト（このリポジトリの clone の一番上で打つ）：`python3 -I plugins/development-loop/tests/guard_selftest.py`

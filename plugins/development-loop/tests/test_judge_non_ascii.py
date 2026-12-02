@@ -27,7 +27,7 @@ N = 7
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_non_ascii", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_non_ascii", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

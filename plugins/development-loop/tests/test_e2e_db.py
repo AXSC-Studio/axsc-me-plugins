@@ -33,7 +33,7 @@ DB_FILES = [".data/e2e.db", ".data/e2e.db-journal", ".data/e2e.db-wal", ".data/e
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_e2e_db", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_e2e_db", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

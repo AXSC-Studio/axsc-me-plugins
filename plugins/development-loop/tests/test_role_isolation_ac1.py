@@ -37,7 +37,7 @@ TOKEN = "Zq7nOprEfixTokenValue8c1f0e2dA9"   # ランナーの `gh auth token` �
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_ac1", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_ac1", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

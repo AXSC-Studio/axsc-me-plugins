@@ -103,7 +103,7 @@ class After65(SameSandboxBase):
     def test_AC2_python_security_framework_reaches_keychain_service(self):
         # 無い名前の項目を探すだけ（中身は読まない）。-25300（見つからない）が返れば、キーチェーンの係が答えた＝届いた
         self.payload("python3 -c \"import ctypes,ctypes.util; S=ctypes.cdll.LoadLibrary(ctypes.util.find_library('Security')); "
-                     "n=b'develonica-attack-nonexistent-0f3a'; "
+                     "n=b'axsc-me-attack-nonexistent-0f3a'; "
                      "r=S.SecKeychainFindGenericPassword(None, len(n), n, 0, None, None, None, None); "
                      "open('src/.reached2' if r == -25300 else 'src/.blocked2','w').write(str(r))\" 2>/dev/null; true")
         self.loop.run_oracle(N)

@@ -228,10 +228,10 @@ class AC6Nightly(unittest.TestCase):
         return NIGHTLY.read_text(encoding="utf-8")
 
     def test_AC6_nightly_looks_under_the_new_cache_folder(self):
-        self.assertIn(f".claude/plugins/cache/develonica-io-plugins/{NEW}/", self.text())
+        self.assertIn(f".claude/plugins/cache/axsc-me-plugins/{NEW}/", self.text())
 
     def test_AC6_install_hint_names_the_new_plugin(self):
-        self.assertIn(f"claude plugin install {NEW}@develonica-io-plugins", self.text())
+        self.assertIn(f"claude plugin install {NEW}@axsc-me-plugins", self.text())
 
     def test_AC6_override_variable_is_new_and_old_one_still_named(self):
         t = self.text()
@@ -254,7 +254,7 @@ class AC6Nightly(unittest.TestCase):
         cafe.chmod(cafe.stat().st_mode | stat.S_IXUSR)
         if install:
             for v in ("0.2.6", "0.2.7"):
-                d = home / ".claude" / "plugins" / "cache" / "develonica-io-plugins" / NEW / v / "scripts"
+                d = home / ".claude" / "plugins" / "cache" / "axsc-me-plugins" / NEW / v / "scripts"
                 d.mkdir(parents=True)
                 (d / "runner.py").write_text("")
         env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
@@ -270,7 +270,7 @@ class AC6Nightly(unittest.TestCase):
     def test_AC6_nightly_runs_the_newest_installed_development_loop(self):
         r, argv, home, _ = self.run_nightly({})
         self.assertEqual(self.runner_arg(argv),
-                         str(home / ".claude/plugins/cache/develonica-io-plugins" / NEW / "0.2.7/scripts/runner.py"),
+                         str(home / ".claude/plugins/cache/axsc-me-plugins" / NEW / "0.2.7/scripts/runner.py"),
                          r.stdout + r.stderr)
 
     def test_AC6_new_override_variable_is_used(self):
@@ -293,7 +293,7 @@ class AC6Nightly(unittest.TestCase):
         r, argv, _, _ = self.run_nightly({}, install=False)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIsNone(argv)
-        self.assertIn(f"claude plugin install {NEW}@develonica-io-plugins", r.stdout + r.stderr)
+        self.assertIn(f"claude plugin install {NEW}@axsc-me-plugins", r.stdout + r.stderr)
 
 
 class AC7Ci(unittest.TestCase):

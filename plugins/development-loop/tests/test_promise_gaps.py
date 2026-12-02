@@ -36,7 +36,7 @@ def load(path, name):
     return mod
 
 
-R = load(PLUGIN / "scripts" / "runner.py", "develonica_runner_promise_gaps")
+R = load(PLUGIN / "scripts" / "runner.py", "axsc_me_runner_promise_gaps")
 
 
 def git(cwd, *a):

@@ -36,7 +36,7 @@ LIMIT_TEXT = "You've hit your usage limit · resets 3am"
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_safe_defaults_more", RUNNER)
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_safe_defaults_more", RUNNER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

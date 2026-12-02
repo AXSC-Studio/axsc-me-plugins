@@ -343,7 +343,7 @@ class Loop:
             ("commit.gpgSign", "false"), ("tag.gpgSign", "false"), ("protocol.ext.allow", "never"),
             ("protocol.allow", "user"), ("protocol.file.allow", "always"), ("protocol.https.allow", "always"),
             ("protocol.ssh.allow", "always"), ("core.quotePath", "false"),
-            ("user.name", "development-loop"), ("user.email", "loop@develonica.local"),
+            ("user.name", "development-loop"), ("user.email", "loop@axsc-me.local"),
             # ランナー自身の git が裏で gc を起こし、作業用の clone の .git を書くと、役の変更と数えてしまう（#103。loop-engineering-test #60・#66）
             ("gc.auto", "0"), ("maintenance.auto", "false"),
         ]
@@ -1483,7 +1483,7 @@ class Loop:
         self.fresh_index()
         self.git("add", "-A")
         if self.git("status", "--porcelain"):
-            self.git("-c", "user.name=development-loop", "-c", "user.email=loop@develonica.local", "commit", "-qm", msg)
+            self.git("-c", "user.name=development-loop", "-c", "user.email=loop@axsc-me.local", "commit", "-qm", msg)
             return True
         return False
 
