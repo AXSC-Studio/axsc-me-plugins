@@ -26,7 +26,7 @@ REAL_RUN = subprocess.run
 REAL_POPEN = subprocess.Popen
 
 
-def load_runner(plugin=PLUGIN, name="develonica_runner_isolation"):
+def load_runner(plugin=PLUGIN, name="axsc_me_runner_isolation"):
     spec = importlib.util.spec_from_file_location(name, plugin / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

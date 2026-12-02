@@ -1,8 +1,8 @@
-# develonica-io-plugins
+# axsc-me-plugins
 
 **English** | [日本語](#日本語)
 
-Claude Code plugins by Develonica (Axla Inc.) for **loop engineering**: GitHub Issues that run to a merged PR without a human typing a prompt.
+Claude Code plugins by axsc.me (Axla Inc.) for **loop engineering**: GitHub Issues that run to a merged PR without a human typing a prompt.
 
 > **Status: experimental (0.x).** We dogfood this on our own repositories first. Names and behavior may change.
 
@@ -11,8 +11,8 @@ Claude Code plugins by Develonica (Axla Inc.) for **loop engineering**: GitHub I
 ## Install
 
 ```bash
-claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install development-loop@develonica-io-plugins --scope project
+claude plugin marketplace add AXSC-Studio/axsc-me-plugins
+claude plugin install development-loop@axsc-me-plugins --scope project
 ```
 
 ## Plugins
@@ -33,7 +33,7 @@ MIT
 
 ## 日本語
 
-Develonica（Axla Inc.）が作る、Claude Code のプラグイン集です。ねらいは **ループエンジニアリング**。人がプロンプトを打たなくても、GitHub の Issue がマージされた PR まで回ることです。
+axsc.me（Axla Inc.）が作る、Claude Code のプラグイン集です。ねらいは **ループエンジニアリング**。人がプロンプトを打たなくても、GitHub の Issue がマージされた PR まで回ることです。
 
 > **いまの状態：試験中（0.x）。** まず自分たちのリポジトリで使って確かめます。名前や動きは変わることがあります。
 
@@ -42,8 +42,8 @@ Develonica（Axla Inc.）が作る、Claude Code のプラグイン集です。�
 ### 入れ方
 
 ```bash
-claude plugin marketplace add AXSC-Studio/develonica-io-plugins
-claude plugin install development-loop@develonica-io-plugins --scope project
+claude plugin marketplace add AXSC-Studio/axsc-me-plugins
+claude plugin install development-loop@axsc-me-plugins --scope project
 ```
 
 ### プラグイン

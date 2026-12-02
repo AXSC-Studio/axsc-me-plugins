@@ -11,10 +11,10 @@ if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh" >/dev/null; nvm use --
 
 ROOT="${DEVELOPMENT_LOOP_ROOT:-${DEVELONICA_LOOP_ROOT:-}}"   # 古い DEVELONICA_LOOP_ROOT も効く
 if [ -z "$ROOT" ]; then
-  dirs=("$HOME"/.claude/plugins/cache/develonica-io-plugins/development-loop/[0-9]*(N/n))  # N=無ければ空 n=数の順
+  dirs=("$HOME"/.claude/plugins/cache/axsc-me-plugins/development-loop/[0-9]*(N/n))  # N=無ければ空 n=数の順
   ROOT="${dirs[-1]:-}"
 fi
-[ -f "$ROOT/scripts/runner.py" ] || { echo "development-loop が入っていない：claude plugin install development-loop@develonica-io-plugins --scope project"; exit 2; }
+[ -f "$ROOT/scripts/runner.py" ] || { echo "development-loop が入っていない：claude plugin install development-loop@axsc-me-plugins --scope project"; exit 2; }
 
 cd "$REPO"
 mkdir -p loop/state

@@ -44,7 +44,7 @@ FAKE_ANT = "sk-" + "ant-api03-" + "Qw3rTy" * 6
 
 def load_runner():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("develonica_runner_leftover_104", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_leftover_104", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

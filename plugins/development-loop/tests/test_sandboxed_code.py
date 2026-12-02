@@ -45,7 +45,7 @@ CRED_PATHS = [".config/gh", "Library/Keychains", ".ssh", ".git-credentials", ".n
 
 def load_runner():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("develonica_runner_sandboxed", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_sandboxed", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

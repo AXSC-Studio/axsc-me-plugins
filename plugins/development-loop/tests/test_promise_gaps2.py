@@ -32,7 +32,7 @@ def load(path, name):
     return mod
 
 
-R = load(PLUGIN / "scripts" / "runner.py", "develonica_runner_promise_gaps2")
+R = load(PLUGIN / "scripts" / "runner.py", "axsc_me_runner_promise_gaps2")
 SD = load(HERE / "test_safe_defaults.py", "test_safe_defaults_for_promise_gaps2")
 
 

@@ -40,7 +40,7 @@ NO_TESTS_WORDS = ("登録", "1件も", "0件", "0 件")
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_vitest_real", PLUGIN / "scripts" / "runner.py")
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_vitest_real", PLUGIN / "scripts" / "runner.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

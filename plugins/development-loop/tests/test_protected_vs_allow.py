@@ -30,7 +30,7 @@ def load(path, name):
     return mod
 
 
-R = load(PLUGIN / "scripts" / "runner.py", "develonica_runner_protected_vs_allow")
+R = load(PLUGIN / "scripts" / "runner.py", "axsc_me_runner_protected_vs_allow")
 SD = load(HERE / "test_safe_defaults.py", "test_safe_defaults_for_protected_vs_allow")
 
 # 守る場所の1つずつと、それを含むように広げた allow の場所

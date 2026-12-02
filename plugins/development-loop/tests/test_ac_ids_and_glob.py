@@ -22,7 +22,7 @@ RUNNER = PLUGIN / "scripts" / "runner.py"
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location("develonica_runner_ac_ids", RUNNER)
+    spec = importlib.util.spec_from_file_location("axsc_me_runner_ac_ids", RUNNER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
