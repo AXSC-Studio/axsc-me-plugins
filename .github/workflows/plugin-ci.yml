@@ -26,3 +26,5 @@ jobs:
           else
             echo "test_*.py はまだ無い"
           fi
+      - name: BML Gate のテスト
+        run: python3 -m unittest discover -s plugins/axsc-me-bml-gate/tests -p "test_*.py" -v

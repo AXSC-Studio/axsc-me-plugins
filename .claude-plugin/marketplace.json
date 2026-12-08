@@ -11,6 +11,14 @@
       "category": "development",
       "keywords": ["loop-engineering", "autonomous", "tdd", "github"],
       "author": { "name": "axsc.me (Axla Inc.)", "url": "https://github.com/AXSC-Studio" }
+    },
+    {
+      "name": "axsc-me-bml-gate",
+      "source": "./plugins/axsc-me-bml-gate",
+      "description": "Experimental (0.x). A Build-Measure-Learn gate: stops GitHub Issues and PRs that are not on this cycle's list (docs/bml/current.json in your repository). Claude Code hook plus a GitHub Actions template.",
+      "category": "development",
+      "keywords": ["loop-engineering", "build-measure-learn", "gate"],
+      "author": { "name": "axsc.me (Axla Inc.)", "url": "https://github.com/AXSC-Studio" }
     }
   ]
 }
