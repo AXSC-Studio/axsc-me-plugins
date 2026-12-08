@@ -1,0 +1,49 @@
+{
+  "cycle": "BML#1",
+  "owner": "Top chat",
+  "note": "This file lives in YOUR repository (keep it private). Only the top chat edits it.",
+  "top_sessions": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "items": [
+    {
+      "id": "B-APP",
+      "kind": "build",
+      "title": "Example: ship the sign-up screen",
+      "issues": [
+        3,
+        21
+      ],
+      "prs": [
+        17
+      ]
+    },
+    {
+      "id": "B-SITE",
+      "kind": "build",
+      "title": "Example: fix the landing page",
+      "issues": [],
+      "prs": [
+        19
+      ]
+    },
+    {
+      "id": "M-CALL",
+      "kind": "measure",
+      "title": "Example: talk to five users",
+      "issues": [],
+      "prs": []
+    }
+  ],
+  "vision": {
+    "issue": 1,
+    "editor_chat": "Vision chat",
+    "editor_sessions": [
+      "11111111-1111-1111-1111-111111111111"
+    ],
+    "orders": []
+  },
+  "exempt_issues": [
+    1
+  ]
+}

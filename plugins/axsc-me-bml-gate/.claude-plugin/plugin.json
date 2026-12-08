@@ -1,0 +1,19 @@
+{
+  "name": "axsc-me-bml-gate",
+  "displayName": "BML Gate",
+  "version": "0.1.0",
+  "description": "Experimental (0.x). A Build-Measure-Learn gate: stops GitHub Issues and PRs that are not on this cycle's list (docs/bml/current.json in your repository). Claude Code hook plus a GitHub Actions template.",
+  "author": {
+    "name": "axsc.me (Axla Inc.)",
+    "url": "https://github.com/AXSC-Studio"
+  },
+  "homepage": "https://github.com/AXSC-Studio/axsc-me-plugins",
+  "repository": "https://github.com/AXSC-Studio/axsc-me-plugins",
+  "license": "MIT",
+  "keywords": [
+    "loop-engineering",
+    "build-measure-learn",
+    "github",
+    "gate"
+  ]
+}

@@ -1,0 +1,114 @@
+name: BML Gate
+
+# Copy this file to .github/workflows/ in your repository.
+# Replace PIN_A_COMMIT_SHA with a commit of AXSC-Studio/axsc-me-plugins that you have read.
+# The list (docs/bml/current.json) is read from your base branch, so a PR cannot loosen its own gate.
+
+on:
+  # pull_request_target：ワークフローの YAML も main 側を使う（PR の中でこのファイルを書き換えても効かない）。
+  # PR のコードは checkout しない（main 側のスクリプトとリストだけを使う）。
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    branches: [ main ]
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  pr:
+    name: BML Gate
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - name: main 側の一覧を取る
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+
+      - name: 判定プログラムを取る（版を固定）
+        uses: actions/checkout@v4
+        with:
+          repository: AXSC-Studio/axsc-me-plugins
+          ref: PIN_A_COMMIT_SHA
+          path: .bml-gate
+
+      - name: 判定する
+        id: judge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.txt"
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+          set +e
+          RESULT=$(python3 -I .bml-gate/plugins/axsc-me-bml-gate/scripts/bml_gate.py pr --body-file "$RUNNER_TEMP/body.txt" --number "$PR" --changed-files "$RUNNER_TEMP/changed.txt")
+          CODE=$?
+          set -e
+          echo "$RESULT"
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          {
+            echo "### BML Gate"
+            echo ""
+            echo "$RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if echo "$RESULT" | grep -q '"emergency": true' && [ "$CODE" = "0" ]; then
+            gh label create "bml:緊急" --repo "$REPO" --color B60205 --description "BML Gate：緊急で通した。最上位チャットが確認する" 2>/dev/null || true
+            gh pr edit "$PR" --repo "$REPO" --add-label "bml:緊急"
+            if ! gh pr view "$PR" --repo "$REPO" --json comments --jq '.comments[].body' | grep -q '<!-- bml-gate-emergency -->'; then
+              gh pr comment "$PR" --repo "$REPO" --body "<!-- bml-gate-emergency -->
+          BML Gate：「緊急」として通しました。最上位チャットが、あとで理由を確認します。"
+            fi
+          fi
+          if [ "$CODE" != "0" ]; then
+            echo "::error::BML Gate：$(echo "$RESULT" | python3 -c 'import json,sys;print(json.load(sys.stdin)["reason"])')"
+            exit 1
+          fi
+
+  issue:
+    name: BML Gate（Issue）
+    if: github.event_name == 'issues' && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    steps:
+      - name: main 側の一覧を取る
+        uses: actions/checkout@v4
+
+      - name: 判定プログラムを取る（版を固定）
+        uses: actions/checkout@v4
+        with:
+          repository: AXSC-Studio/axsc-me-plugins
+          ref: PIN_A_COMMIT_SHA
+          path: .bml-gate
+
+      - name: 判定し、対象外なら閉じる
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BODY: ${{ github.event.issue.body }}
+          NUM: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.txt"
+          set +e
+          RESULT=$(python3 -I .bml-gate/plugins/axsc-me-bml-gate/scripts/bml_gate.py issue --body-file "$RUNNER_TEMP/body.txt" --number "$NUM")
+          CODE=$?
+          set -e
+          echo "$RESULT"
+          echo "### BML Gate（Issue）" >> "$GITHUB_STEP_SUMMARY"
+          echo "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CODE" != "0" ]; then
+            REASON=$(echo "$RESULT" | python3 -c 'import json,sys;print(json.load(sys.stdin)["reason"])')
+            gh label create "bml:対象外" --repo "$REPO" --color 6E7781 --description "BML Gate：今周のリストに無い" 2>/dev/null || true
+            gh issue edit "$NUM" --repo "$REPO" --add-label "bml:対象外"
+            gh issue comment "$NUM" --repo "$REPO" --body "BML Gate：今周の対象外なので閉じました。
+
+          $REASON
+
+          進めたいときは、最上位チャットで今周のリスト（docs/bml/current.json）に入れてもらい、本文に「BML: <作業 id>」を書いて開き直してください。"
+            gh issue close "$NUM" --repo "$REPO" --reason "not planned"
+          fi

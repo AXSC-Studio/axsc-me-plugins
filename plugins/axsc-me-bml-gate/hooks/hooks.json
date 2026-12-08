@@ -1,0 +1,17 @@
+{
+  "description": "docs/bml/current.json を持つリポジトリで、一覧に無い Issue・PR の作成とマージを exit 2 で止める",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/bml_gate.py\" hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
