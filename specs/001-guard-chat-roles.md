@@ -26,6 +26,8 @@
 | main への push・マージ・デプロイ | ○ | ✗ | ✗ |
 | タグの付け替え（役割を変える・消す） | ○ | ✗ | ✗ |
 | 定期タスクの作成・変更 | ○ | ✗ | ✗ |
+| 外への書き込み：見える化（自分の Artifact・ホワイトボード・資料の作成と公開） | ○ | ○ | ○ |
+| 外への書き込み：外の人・サービスへの送信と書き込み（Slack・Gmail・freee・HubSpot・Drive など。ブラウザや端末への入力も） | ✗ | ✗ | ○ |
 | メモリー・計画・scratchpad への書き込み | ○ | ○ | ○ |
 | ccd_ の自分用の道具（update_plan・wrap_up・タイトル・画面・PR など） | ○ | ○ | ○ |
 | サブエージェントの起動（`Agent`） | ○ | ○ | ○ |
@@ -36,13 +38,12 @@
 | `specs/`・`docs/`・計画（守る場所） | ✗ | ○ | ✗ |
 | Vision Install（Issue #1 など） | ✗ | 専用のみ | ✗ |
 | デザインシステム | ✗ | 専用のみ | ✗ |
-| `docs/bml/`（最上位の台帳） | ○ | ✗ | ✗ |
 | 上のどれでもない場所（コード・テストなど） | ✗ | ✗ | ○ |
 
 - 「専用のみ」＝決まった専用チャットだけ（Top の指示つき）。固定指定（`sessions`）で決める。plugin の Vision Install は、axsc-me 本体の専用 Middle が書く（別フォルダ）。通常のプロダクトは同じフォルダの中にある。
 - Member の書ける場所は「**守る場所以外ぜんぶ**」（案ア）。その spec と関係なさそうなファイルは、止めずに**注意だけ**（warn）出す（案C は、注意が当たると分かってから）。
-- `docs/bml/` の行は、bml_gate の README（`@peaske/docs/bml/README.md`）の既存の決まりから起こした。この repo での確認は未決 011。
-- 守る場所の初期の一覧：`specs/`・`docs/`・`.github/`・`.claude/`（未決 010）。
+- `docs/bml/`（最上位の台帳）を Top だけが書ける、は bml_gate がすでに守っている決まり。二重にすると食い違うので、この柵の表には入れない（bml_gate を移す別の spec で扱う）。この柵の Top は、ファイル編集なし。
+- 守る場所の一覧（確定）：`specs/`・`docs/`・`.github/`・`.claude/`。足りない物は実装のときに足す。
 - タグなしは Member として扱う。
 
 ### 止めたときの返答
@@ -54,7 +55,7 @@
   1. 設定の `sessions[<session_id>]` の固定指定
   2. 会話記録の最後の `custom-title`。先頭の印（`[✓]`・`├`・`↻`・`⚒︎`＝U+2692＋U+FE0E など）を飛ばしたあとの、最初の `【Top|Middle|Member】`。名前の途中にある【Top】は読まない。
   3. 決められない・タグなし → **Member**
-- 設定（置き場所は未決 008）：`{"mode": "off|warn|block", "sessions": {}, "top_sessions": []}`。**設定が無い・壊れている → off（何も言わず通す）**。
+- 設定：決まり（権限の表・守る場所の一覧）はプラグインの中のファイル。スイッチは手元の `~/.claude` の下のファイル（例：`~/.claude/chat-role-guard.json`。決定済み）。内容は `{"mode": "off|warn|block", "sessions": {}, "top_sessions": []}`。**設定が無い・壊れている → off（何も言わず通す）**。
 - タグの付け替え：`set_session_title` の新しい題名の役割タグが今の役割と同じなら通す（`[✓]` の付け外し・「┊フォルダ名」の付与ができる）。役割を変える・消すときは Top だけ。
 - 出力：通す＝exit 0（標準出力なし、または `additionalContext`）／止める＝exit 2＋標準エラーに理由。
 
@@ -75,7 +76,7 @@
 ## Issue Breakdown Hint（= Function候補。1 Issue = 1 Function）
 1. 役割の判定：会話記録の最後の `custom-title` から3役を読む（印つきの名前に対応。タグなし＝Member。固定指定が優先）。前提：実機のイベントを1件採り、`transcript_path`（サブエージェント）と `scratchpad_dir` の中身を確かめる。会話記録は末尾から読む（大きい記録で遅くならない）。
 2. ファイル編集を場所で止める：Write・Edit・MultiEdit・NotebookEdit を、権限の表 2 のとおりに止める。メモリー・計画・scratchpad は全員可。
-3. 外への書き込みを止める：外へ書く MCP とブラウザの入力（Claude_Browser・computer-use）を、Top と Middle で止める。線引きは未決 012。
+3. 外への書き込みを止める：外の人・サービスへの送信と書き込み（外へ書く MCP とブラウザ・端末の入力）を、Top と Middle で止める。見える化（自分の Artifact・ホワイトボード・資料）は全員可。個々の道具の仕分け表は実装で作り、Unit Test で固定する。
 4. チャットを開く・動かす・連絡：`start_session`・`hand_off`・stop・archive・delete は Top と Middle だけ。SendMessage は全員可（Member → Top は止める）。
 5. main への push・マージ・デプロイ（Bash）を、Top 以外で止める（feature ブランチの push は可）。
 6. タグの付け替え（役割を変えるとき）と定期タスク（`CronCreate`・`CronDelete`・`RemoteTrigger`・`ScheduleWakeup`・`mcp__scheduled-tasks__*`）を Top だけにする。
@@ -85,15 +86,22 @@
 10. 有効化の手順書（`~/.claude/settings.json` はぴいすけが編集）。
 
 ## 未決（要HJ）
-- 008：オン・オフと段階（off／warn／block）の置き場所。プラグインの更新で消えない場所にする（`roles.json` をプラグインの中に置くと更新で戻る）。環境変数（`~/.claude/settings.json` の `env`。ぴいすけが書く）か、`~/.claude` の下の設定ファイルか。
-- 009：チュートリアルの形。skill にするか、README の手順だけにするか。
-- 010：守る場所の一覧の中身（初期案は `specs/`・`docs/`・`.github/`・`.claude/`）。
-- 011：`docs/bml/` を Top だけが書ける、は bml_gate の既存の決まり。この repo でも同じでよいか。
-- 012：「外への書き込み」の線引き。元の正規表現は、`freee_api_bulk_write`・`freee_file_upload`・`reply_comment`・`slack_add_reaction`・`run_in_terminal`・computer-use の `app_type` などを素通りさせる（実際に試して確認）。どこまで入れるか。Member の Slack 送信・freee 書き込み・Artifact 公開は ○ のままでよいか。
-- 013：Bash の「デプロイ系 CLI」の一覧（bml-loop の vercel・netlify・firebase・wrangler・flyctl・heroku・supabase と同じにするか。`npm publish`・`gh release` も入れるか）。「いまのブランチが main か」は、hook が `cwd` で git を呼んで調べる。失敗したときは通すか、止めるか。
+- 008：（決定済み。下の「決定済み」を見る。残る確認：顧客の `~/.claude` をプラグインが読むだけで済むこと）
+- 009：（決定済み。skill と README の両方）
+- 010：（決定済み。下の「決定済み」を見る）
+- 011：（決定済み。表から外す）
+- 012：（決定済み。個々の道具の仕分け表は実装で作る）
+- 013：Bash の「いまのブランチが main か」は、hook が `cwd` で git を呼んで調べる。失敗したときは、既存の方針（判定に失敗したら通す）のとおり通す案。
 - 014：Member → Top の宛先の見分け方（名前か ID か）を、実機の SendMessage で確かめる。
 
 ### 決定済み（ぴいすけ指示 2026-12-09）
+- 設定は2つに分ける。「何を止めるか」の決まり（権限の表・守る場所の一覧）は axsc-me-plugins に置き、PR とレビューで管理する。スイッチ（off／warn／block）と、専用チャット・Top の ID の一覧は、手元の `~/.claude` の下のファイルに置く（ぴいすけが手で書く。AI は書けない）。
+- このプラグインは `~/.claude` に**書かない**（読むだけ）。顧客に配るとき、外部のプラグインが顧客の設定を書き換えることはしない。skill は書き方を示すだけ。
+- チュートリアルは skill と README の両方。skill は「いまの段階」「次の段階に進む手順」「戻す手順」を案内する。
+- `docs/bml/` の行は、この柵の表に入れない（bml_gate が守っている）。
+- 外への書き込みは種類で分ける。見える化（自分の Artifact・ホワイトボード・資料）は全員可。外の人・サービスへの送信と書き込みは Member だけ。
+- 守る場所の一覧：`specs/`・`docs/`・`.github/`・`.claude/`。
+- Bash のデプロイ系：bml-loop と同じ（vercel・netlify・firebase・wrangler・flyctl・heroku・supabase）＋ `npm publish`・`gh release`。
 - 入れる先：`plugins/axsc-me-bml-loop` の中。理由：マーケットプレイスの中のプラグインは、利用者がプラグインごとに `/plugin install <名前>@<マーケットプレイス>` を実行する必要がある（公式の Install and manage plugins／Plugin dependencies で確認。束ね用プラグインや dependencies を使えば1回にできるが、プラグインを増やす手間は残る）。1つのプラグインの `hooks/hooks.json` には、同じ PreToolUse に matcher の違う hook を複数並べられ（公式 Hooks reference）、並列に走って、1つでも exit 2 なら止まる。
 - 出荷時はオフ。顧客の対話チャット（タグなし）が Member 扱いで main への push を止められないようにする。設定が無い・壊れている＝off。
 - spec を書くのは Middle（Build）。Top はビジョンに専念し、開発の現場に入らない。
@@ -128,7 +136,7 @@
 - ccd_：`update_plan`・`wrap_up`・`mark_chapter`・画面・PR の道具は全員が通り、`start_session`・`hand_off`・stop・archive・delete は Member で止まること。
 - タグ：同じ役割のタグで `[✓]` を付ける・「┊フォルダ名」を付ける→通る。【Member】→【Top】・タグを消す→止まる（Top 以外）。
 - 定期タスク：`CronCreate`・`CronDelete`・`RemoteTrigger`・`ScheduleWakeup`・`mcp__scheduled-tasks__*` が Top 以外で止まること。
-- 外への書き込みの MCP：`slack_send`・`create`・`manage_`・`freee_api_post`・`freee_api_bulk_write`・`freee_file_upload`・`reply_comment`・`slack_add_reaction`・`run_in_terminal`・computer-use の `app_type` などの扱いが、未決 012 の線引きどおりであること。取得系・`ccd_` 系・`visualize` は通ること。
+- 外への書き込みの MCP：`slack_send`・`create`・`manage_`・`freee_api_post`・`freee_api_bulk_write`・`freee_file_upload`・`reply_comment`・`slack_add_reaction`・`run_in_terminal`・computer-use の `app_type` などが、Top と Middle で止まり Member で通ること。自分の Artifact・ホワイトボード・資料の作成と公開は全員が通ること。取得系・`ccd_` 系・`visualize` は通ること。
 - ブラウザ：スクリーンショットは通り、type/key・form_input・batch の中の入力は止まる。
 - Bash：`git push origin main`・`git push origin HEAD:main`・`feature:main`・`+main`・`refs/heads/main`・`-f`・`--force`・`--all`・`--mirror`・`git -C dir push`・`cd x && git push`・`gh pr merge`・`gh pr merge --auto`・`gh api …/merge`・現在のブランチが main の `git push`／`git merge`・デプロイ系 CLI は Top 以外で止まり、feature ブランチの push・ふつうの `git status` などは通ること。
 - 段階：off は何も言わずに通す。`warn` は止めず `permissionDecision` を付けない。`block` は exit 2 で理由を返す。設定が無い・壊れている＝off。
@@ -144,11 +152,12 @@
 - [x] Bash の見る範囲・Member の feature ブランチの push・`Agent` の扱い・タグなしの扱い
 - [x] SendMessage（Member → Top だけ止める）・ccd_ の分類・タグの付け替え（同じ役割なら通す）
 - [x] 役割の読み方（最後の `custom-title`）と元の実装・テスト9件がある
-- [ ] オン・オフと段階の置き場所：未決 008
-- [ ] チュートリアルの形：未決 009
-- [ ] 守る場所の一覧：未決 010
-- [ ] `docs/bml/` を Top だけにするか：未決 011
-- [ ] 外への書き込みの線引き：未決 012
-- [ ] デプロイ系 CLI の一覧と「いまのブランチ」の調べ方：未決 013
+- [x] 設定の置き場所：決まりは axsc-me-plugins、スイッチと ID は手元の `~/.claude`（プラグインは書かない）
+- [x] チュートリアルは skill と README の両方
+- [x] 守る場所の一覧（`specs/`・`docs/`・`.github/`・`.claude/`）
+- [x] `docs/bml/` は表から外す（bml_gate に任せる）
+- [x] 外への書き込みは種類で分ける（個々の道具の仕分け表は実装で作る）
+- [x] デプロイ系 CLI の一覧（bml-loop と同じ＋ `npm publish`・`gh release`）
+- [ ] 「いまのブランチが main か」の調べ方と、失敗したときの扱い：未決 013
 - [ ] Member → Top の宛先の見分け方（実機で確かめる）：未決 014
 - [ ] 有効化の手順（`~/.claude/settings.json` はぴいすけが編集）：実装の最後に示す
