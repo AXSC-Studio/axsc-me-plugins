@@ -1,5 +1,5 @@
 name: plugin-ci
-# development-loop の自動テスト。main の ruleset がこのジョブ（plugin-ci）の合格を必須にする（#2）
+# axsc-me-bml-loop の自動テスト。main の ruleset がこのジョブ（plugin-ci）の合格を必須にする（#2）
 on:
   pull_request:
   push:
@@ -17,12 +17,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: 柵の自己テスト
-        run: python3 -I plugins/development-loop/tests/guard_selftest.py
+        run: python3 -I plugins/axsc-me-bml-loop/tests/guard_selftest.py
       - name: 自動テスト（test_*.py）
         run: |
           # まだ test_*.py が1本も無いと unittest は「0件」で失敗するので、あるときだけ走らせる
-          if ls plugins/development-loop/tests/test_*.py >/dev/null 2>&1; then
-            python3 -m unittest discover -s plugins/development-loop/tests -p "test_*.py" -v
+          if ls plugins/axsc-me-bml-loop/tests/test_*.py >/dev/null 2>&1; then
+            python3 -m unittest discover -s plugins/axsc-me-bml-loop/tests -p "test_*.py" -v
           else
             echo "test_*.py はまだ無い"
           fi

@@ -1,0 +1,11 @@
+{
+  "name": "axsc-me-bml-loop",
+  "displayName": "axsc.me BML Loop",
+  "version": "0.2.9",
+  "description": "Build only for now (Measure and Learn are not built yet). Run GitHub Issues to merge with no human prompts: Analy (definer) writes failing tests first, Akito (executor) builds, a machine judge and GitHub required checks decide; Pam proposes an order and Audin (auditor) attacks. Four personas live in agents/. Hooks fence off irreversible actions.",
+  "author": { "name": "axsc.me (Axla Inc.)", "url": "https://github.com/AXSC-Studio" },
+  "homepage": "https://github.com/AXSC-Studio/axsc-me-plugins",
+  "repository": "https://github.com/AXSC-Studio/axsc-me-plugins",
+  "license": "MIT",
+  "keywords": ["loop-engineering", "autonomous", "tdd", "github", "ci"]
+}
