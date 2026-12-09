@@ -1,13 +1,13 @@
 {
   "name": "axsc-me-plugins",
-  "renames": { "develonica-loop": "development-loop" },
+  "renames": { "develonica-loop": "development-loop", "development-loop": "axsc-me-bml-loop" },
   "owner": { "name": "axsc.me (Axla Inc.)", "url": "https://github.com/AXSC-Studio" },
   "metadata": { "description": "Claude Code plugins by axsc.me for loop engineering: Issues that run to the end without a human typing a prompt" },
   "plugins": [
     {
-      "name": "development-loop",
-      "source": "./plugins/development-loop",
-      "description": "Experimental (0.x). Turn labeled GitHub Issues into merged PRs overnight: tests first, a separate machine judge, required checks, and hooks that block irreversible actions",
+      "name": "axsc-me-bml-loop",
+      "source": "./plugins/axsc-me-bml-loop",
+      "description": "Experimental (0.x). Build only for now (Measure and Learn are not built yet). Turn labeled GitHub Issues into merged PRs overnight: tests first, a separate machine judge, required checks, and hooks that block irreversible actions",
       "category": "development",
       "keywords": ["loop-engineering", "autonomous", "tdd", "github"],
       "author": { "name": "axsc.me (Axla Inc.)", "url": "https://github.com/AXSC-Studio" }
