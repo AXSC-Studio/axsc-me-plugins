@@ -30,6 +30,7 @@ README = PLUGIN / "README.md"
 PROMISES = PLUGIN / "PROMISES.md"
 
 NEW = ["run", "setup", "issue", "report"]
+EXTRA = ["chat-role-guard"]   # spec 001：チャットの役割の柵のチュートリアル（名前の変更とは関係ない skill）
 OLD = ["loop" + "-" + n for n in NEW]
 THIS = Path(__file__).resolve().relative_to(REPO).as_posix()
 JA_HEADING = "## 日本語"
@@ -94,13 +95,13 @@ def table(text, header):
 class AC1SkillFolders(unittest.TestCase):
     def test_AC1_skills_holds_exactly_run_setup_issue_report(self):
         self.assertTrue(SKILLS.is_dir(), f"{SKILLS.relative_to(REPO)} が無い")
-        self.assertEqual(sorted(p.name for p in SKILLS.iterdir()), sorted(NEW))
+        self.assertEqual(sorted(p.name for p in SKILLS.iterdir()), sorted(NEW + EXTRA))
         self.assertTrue(all((SKILLS / n).is_dir() for n in NEW), "run・setup・issue・report がフォルダでない")
 
     def test_AC1_tracked_skill_files_live_only_in_the_four_new_folders(self):
         prefix = SKILLS.relative_to(REPO).as_posix() + "/"
         folders = sorted({p[len(prefix):].split("/", 1)[0] for p in tracked() if p.startswith(prefix)})
-        self.assertEqual(folders, sorted(NEW), "git が持つ skills/ の下のフォルダが4つの新しい名前だけでない")
+        self.assertEqual(folders, sorted(NEW + EXTRA), "git が持つ skills/ の下のフォルダが、4つの新しい名前と chat-role-guard だけでない")
 
     def test_AC1_each_skill_md_frontmatter_name_equals_folder_name(self):
         for n in NEW:
@@ -203,7 +204,7 @@ class AC3Promises(unittest.TestCase):
         return out
 
     def test_AC3_every_skill_source_points_at_an_existing_new_path(self):
-        allowed = {f"skills/{n}/SKILL.md" for n in NEW}
+        allowed = {f"skills/{n}/SKILL.md" for n in NEW + EXTRA}
         srcs = self.skill_sources()
         self.assertTrue(srcs, "PROMISES.md に skill のファイルを指す行が無い")
         bad = [(r, p) for r, p in srcs if p not in allowed or not (PLUGIN / p).is_file()]
@@ -212,7 +213,8 @@ class AC3Promises(unittest.TestCase):
     def test_AC3_skill_rows_keep_their_counts_per_skill(self):
         got = Counter(p for _, p in self.skill_sources())
         want = {"skills/issue/SKILL.md": 5, "skills/report/SKILL.md": 1,
-                "skills/run/SKILL.md": 5, "skills/setup/SKILL.md": 2}
+                "skills/run/SKILL.md": 5, "skills/setup/SKILL.md": 2,
+                "skills/chat-role-guard/SKILL.md": 2}
         self.assertEqual(dict(got), want)
 
     def test_AC3_each_skill_row_points_at_the_file_that_holds_its_promise(self):

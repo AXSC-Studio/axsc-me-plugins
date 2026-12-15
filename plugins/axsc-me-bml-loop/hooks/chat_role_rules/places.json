@@ -1,0 +1,31 @@
+{
+  "_doc": "ファイル編集を場所で決める（spec 001 の権限の表 2）。役割 × 場所。コードに if を並べず、この表を変えるだけで権限が変わる。",
+  "tools": {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"},
+  "protected_dirs": ["specs", "docs", ".github", ".claude"],
+  "free_dirs": ["docs/bml"],
+  "special": {
+    "vision_install": ["docs/vision-install.md"],
+    "design_system": ["**/design-system/**"]
+  },
+  "everywhere": {
+    "plans": "~/.claude/plans/",
+    "memory": "~/.claude/projects/*/memory/",
+    "side_session_notes": "~/Library/Application Support/Claude/side-session-notes/"
+  },
+  "claude_home": "~/.claude",
+  "allow": {
+    "protected": {"Top": false, "Middle": true, "Member": false},
+    "special": {"Top": false, "Middle": "special_only", "Member": false},
+    "other": {"Top": false, "Middle": false, "Member": true}
+  },
+  "outside_root": {"Top": "block", "Middle": "block", "Member": "warn"},
+  "level": "block",
+  "what": "このファイルの編集",
+  "handoff": {
+    "Top": "Top はファイルを編集しません。Middle か Member に渡してください。",
+    "Middle": "Middle は守る場所（specs/・docs/・.github/・.claude/）以外のファイルを編集しません。担当の Member に SendMessage で渡してください。",
+    "Member": "Member は守る場所（specs/・docs/・.github/・.claude/）を編集しません。Middle に SendMessage で頼んでください。"
+  },
+  "claude_home_handoff": "~/.claude の設定（settings.json・chat-role-guard.json など）は、AI は書けません。ぴいすけさんが自分で書きます。",
+  "outside_root_note": "git ルートの外のファイルです。作業の範囲か、確かめてください。"
+}
