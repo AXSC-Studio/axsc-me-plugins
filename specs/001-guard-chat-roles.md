@@ -28,7 +28,8 @@
 | Bash（上の push・マージ・デプロイ以外のコマンド全部。読むだけの物も） | ✗ | ○ | ○ |
 | チャット名のタグ（付け方は下の注） | ○ | △ | △ |
 | 定期タスクの作成・変更・削除・実行（`CronCreate`・`CronDelete`・`RemoteTrigger`・`ScheduleWakeup`・`mcp__scheduled-tasks__` の create／update／delete／run）。一覧と実行履歴の読みは全員可 | ○ | ✗ | ✗ |
-| 外への書き込み：見える化（自分の Artifact・ホワイトボード・資料の作成と公開） | ○ | ○ | ○ |
+| 見える化：Artifact（ホワイトボード・資料・スライドなど）を**新しく作る**（`create_from_type`、slug なしの `publish_version`・`publish_files`） | ○ | ✗ | ✗ |
+| 見える化：**今ある** Artifact の中身を書く・直す（slug ありの publish・`edit_version`・`db_write` など） | ○ | ○ | ○ |
 | 外への書き込み：外の人・サービスへの送信と書き込み（Slack・Gmail・freee・HubSpot・Drive など。ブラウザ・端末・computer-use への入力も） | ✗ | ✗ | ○ |
 | メモリー・計画（`~/.claude/plans`）・scratchpad・共有メモ（`side-session-notes`）への書き込み | ○ | ○ | ○ |
 | ccd_ の自分用の道具（`update_plan`・`wrap_up`・`mark_chapter`・画面・PR など） | ○ | ○ | ○ |
@@ -112,6 +113,7 @@
 - 014：Member → Top の宛先の見分け方と、ID の種類の対応を、実機の SendMessage で確かめる（Function 0）。
 
 ### 決定済み（ぴいすけ指示 2026-12-15）
+- Artifact を**新しく作るのは Top だけ**。中身を書く・直すのは全員。理由：まとめの図があちこちのチャットで生まれて散らばるのを止めるため。Middle・Member が新しく作ろうとしたら止め、「Top に作ってもらい、slug をもらって書く」と返す（ディベートで、「作る・直すのも Top だけ」案より採用）。
 - Top は Bash を止める。通すのは main への push・マージ・デプロイのコマンドだけ。読むだけのコマンドも止める（Top は Read・Grep と Middle からの報告で読む）。
 - Top は `Agent`・`Workflow` も止める（現場の作業と調べものは Middle・Member に渡す）。Middle・Member は今のまま使える。
 - 全フォルダで `block` にする。順番は、Member が実機の採取（Function 0）→実装→テスト→PR、のあと、ぴいすけが有効化する。
