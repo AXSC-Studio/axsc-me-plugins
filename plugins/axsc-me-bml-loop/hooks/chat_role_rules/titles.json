@@ -1,0 +1,14 @@
+{
+  "_doc": "チャット名のタグ。ランク Top ＞ Middle ＞ Member。自分の名前は役割そのまま（Top だけ変えられる）。他と新規は自分より上のタグは付けられない。",
+  "rank": {"Top": 3, "Middle": 2, "Member": 1},
+  "rename_tools": {
+    "mcp__ccd_session_mgmt__set_session_title": {"target": "session_id", "title": "title", "self_value": "self"}
+  },
+  "new_chat_tools": {
+    "mcp__ccd_session__start_session": "title",
+    "mcp__ccd_session__hand_off_to_session": "title"
+  },
+  "level": "block",
+  "what": "チャット名の役割タグの付け替え",
+  "handoff": "役割タグを変えるのは Top だけです。名前の役割タグは今のまま（[✓] の付け外しと「┊フォルダ名」はできます）。"
+}

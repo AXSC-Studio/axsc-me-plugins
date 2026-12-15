@@ -76,12 +76,28 @@ Self-test of the fence, run from the root of a clone of this repository: `python
 - If you copied `loop/nightly.sh` from the old template, add `--live` to its `runner.py` line. Without it, the nightly start is a dry run and changes nothing.
 - To keep automatic merge, `loop/config.json` must have `"merge": {"auto": true}`. A copy of the old template already has it; a config without the `merge` key now means no automatic merge.
 
+## Chat role guard (off by default)
+
+A second hook, `hooks/chat_role_guard.py`, stops tools by the role tag at the start of a chat's name: `Top` (vision; no file edits, no Bash except pushing, merging and deploying to main), `Middle` (decides and instructs; edits only `specs/`, `docs/`, `.github/`, `.claude/`) and `Member` (does the work; may not touch those places, push to main or message Top directly). The rules live in `hooks/chat_role_rules/*.json`; the spec is `specs/001-guard-chat-roles.md`. It is a first fence only: a hook can be switched off, so the real guard for main stays GitHub's ruleset and required checks.
+
+It does nothing until you write the switch yourself (the plugin never writes to `~/.claude`). Create `~/.claude/chat-role-guard.json`:
+
+```json
+{"mode": "warn", "sessions": {}, "top_sessions": [], "special": {"vision_install": [], "design_system": []}}
+```
+
+- `off` (the default; no file, a broken file, or any other value): passes everything silently.
+- `warn`: stops nothing, but adds a note saying what would have been stopped and who to hand it to.
+- `block`: exits 2 with the reason. Before this, check that every chat has a role tag: a chat without one is treated as `Member`.
+- Go back by editing `mode` or deleting the file. To use it in every folder, install the plugin at user scope: `claude plugin install axsc-me-bml-loop@axsc-me-plugins --scope user`. Walk-through: the `chat-role-guard` skill.
+
 ## Skills
 
 - `setup` — prepare a repo (config, labels, CI guard, ruleset)
 - `issue` — write Issues a loop can finish
 - `run` — start, watch, stop, resume
 - `report` — results and the north-star metric (achieved with zero human input per week)
+- `chat-role-guard` — step the role fence from off to warn to block
 
 The skills were renamed: `loop-run` is now `run`, `loop-setup` is now `setup`, `loop-issue` is now `issue`, `loop-report` is now `report`.
 
@@ -181,12 +197,28 @@ python3 -I "$PLUGIN_ROOT/scripts/report.py" --repo .
 - `loop/nightly.sh` を前のひな形から写した人は、その `runner.py` の行に `--live` を足す。足さないと、夜の起動がドライランになり、何も変えない。
 - 自動マージを続けるなら、`loop/config.json` に `"merge": {"auto": true}` が要る。前のひな形を写したものには、もう入っている。`merge` の無い設定は、これからは自動マージしない。
 
+### チャットの役割の柵（出荷時は off）
+
+2本目の hook（`hooks/chat_role_guard.py`）が、チャット名の先頭の役割タグで道具を止めます。`Top`（ビジョン専任。ファイル編集なし。Bash は main への push・マージ・デプロイだけ通す）、`Middle`（決めて指示する。編集できるのは `specs/`・`docs/`・`.github/`・`.claude/` だけ）、`Member`（手を動かす。その場所・main への push・Top への直接連絡は不可）。決まりは `hooks/chat_role_rules/*.json`、正本は `specs/001-guard-chat-roles.md`。これは第一の柵です（hook は切れる）。main を守る本当の柵は、GitHub の ruleset と必須チェック。
+
+自分でスイッチを書くまで、何もしません（プラグインは `~/.claude` に書かない）。`~/.claude/chat-role-guard.json` を作る：
+
+```json
+{"mode": "warn", "sessions": {}, "top_sessions": [], "special": {"vision_install": [], "design_system": []}}
+```
+
+- `off`（出荷時。ファイルが無い・壊れている・ほかの値）：何も言わず通す。
+- `warn`：止めない。止まるはずだった操作と渡し先を、注意として添える。
+- `block`：exit 2 で理由を返して止める。この前に、すべてのチャットに役割タグがあるか確かめる（タグなしは `Member` 扱い）。
+- 戻すときは `mode` を書き換えるか、ファイルを消す。全フォルダで使うなら、user スコープで入れる：`claude plugin install axsc-me-bml-loop@axsc-me-plugins --scope user`。案内は `chat-role-guard` スキル。
+
 ### スキル
 
 - `setup`：リポジトリの準備（設定・ラベル・CI の柵・ruleset）
 - `issue`：ループが終えられる Issue を書く
 - `run`：走らせる・見る・止める・再開する
 - `report`：結果と北極星の数（人の手が0回で達成した数、週ごと）
+- `chat-role-guard`：役割の柵を off → warn → block と進める案内
 
 スキルの名前を変えた：`loop-run` は `run`、`loop-setup` は `setup`、`loop-issue` は `issue`、`loop-report` は `report` になった。
 

@@ -1,0 +1,33 @@
+{
+  "_doc": "外への書き込み（spec 001）。見える化（自分の Artifact・ホワイトボード・資料）は全員可。外の人・サービスへの送信と書き込み、ブラウザ・端末・computer-use への入力は Member だけ。事故防止の分類で、すべての道具を言い切るものではない。",
+  "visible": ["^mcp__[^_]*[Aa]rtifact[^_]*__", "^mcp__[^_]*[Ww]hiteboard[^_]*__", "^mcp__visualize__"],
+  "skip": ["^mcp__ccd_"],
+  "strip_tokens": ["slack", "freee", "api", "hubspot", "gmail"],
+  "read_first": ["get", "list", "read", "search", "query", "describe", "discover", "find", "check", "view", "download",
+                 "render", "show", "tool", "crm", "resolve_shortlink", "whoami", "usage", "profiles", "rules",
+                 "status", "info", "current", "server"],
+  "write_first": ["manage", "create", "update", "edit", "delete", "trash", "send", "reply", "forward", "upload", "publish",
+                  "share", "schedule", "post", "put", "patch", "write", "add", "apply", "label", "unlabel", "mark",
+                  "unmark", "move", "copy", "comment", "respond", "remove", "merge", "resize", "separate", "generate",
+                  "import", "set", "clear", "authenticate", "untrash", "invite"],
+  "write_any": ["write", "upload", "delete", "publish"],
+  "inputs": {
+    "exact": ["mcp__Claude_Browser__form_input", "mcp__Claude_Browser__file_upload", "mcp__terminal__run_in_terminal",
+              "mcp__terminal__open_terminal_tab", "mcp__terminal__stop_terminal_tab",
+              "mcp__computer-use__app_type", "mcp__computer-use__app_click", "mcp__computer-use__app_key",
+              "mcp__computer-use__app_drag", "mcp__computer-use__app_menu", "mcp__computer-use__write_clipboard",
+              "mcp__claude-in-chrome__form_input"],
+    "by_action": {
+      "mcp__Claude_Browser__computer": {"field": "action", "values": ["type", "key"]},
+      "mcp__computer-use__computer_batch": {"field": "action", "values": ["type", "key", "left_click", "double_click", "triple_click", "right_click", "left_click_drag"]},
+      "mcp__claude-in-chrome__computer": {"field": "action", "values": ["type", "key"]},
+      "mcp__Claude_Code_iOS_Simulator__control": {"field": "action", "values": ["tap", "swipe", "touch_path", "touch2_path", "text", "button", "press_key", "open_url"]}
+    },
+    "batch": {"mcp__Claude_Browser__browser_batch": "mcp__Claude_Browser__",
+              "mcp__computer-use__app_batch": "mcp__computer-use__"}
+  },
+  "allow": {"Top": false, "Middle": false, "Member": true},
+  "level": "block",
+  "what": "外の人・サービスへの送信と書き込み（ブラウザ・端末への入力を含む）",
+  "handoff": "Member に渡してください（Middle に SendMessage で頼む）。"
+}

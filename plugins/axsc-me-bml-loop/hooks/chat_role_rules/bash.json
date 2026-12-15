@@ -1,0 +1,19 @@
+{
+  "_doc": "Bash：main への push・マージ・デプロイだけ見る。Top はそれ以外の Bash を全部止める（読むだけも）。",
+  "mainline_branches": ["main", "master"],
+  "deploy_clis": ["vercel", "netlify", "firebase", "wrangler", "flyctl", "fly", "heroku", "supabase"],
+  "publish_clis": {"npm": ["publish"], "pnpm": ["publish"], "yarn": ["publish", "npm"], "bun": ["publish"]},
+  "gh_release_write": ["create", "edit", "delete", "upload", "delete-asset"],
+  "runners": ["npx", "pnpx", "bunx"],
+  "wrappers": ["sudo", "doas", "env", "command", "time", "nohup", "exec", "nice", "builtin"],
+  "shells": ["bash", "sh", "zsh", "dash"],
+  "neutral": ["cd", "pushd"],
+  "allow": {"mainline": {"Top": true, "Middle": false, "Member": false},
+            "other": {"Top": false, "Middle": true, "Member": true}},
+  "level": "block",
+  "what": {"mainline": "main への push・マージ・デプロイ", "other": "Bash の実行"},
+  "handoff": {
+    "mainline": "main への反映は Top だけです。Middle に SendMessage で頼み、Top の指示を待ってください。",
+    "other": "Top は現場の作業をしません（通すのは main への push・マージ・デプロイだけ）。Middle か Member に渡してください。"
+  }
+}

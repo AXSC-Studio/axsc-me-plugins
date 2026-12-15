@@ -42,6 +42,8 @@ Every promise this plugin makes, with the code that enforces it and the tests th
 | ループの役が `loop/`（`loop/ci-guard.sh`・`loop/config.json`）や `.github/` の CI を変える | `runner scripts/runner.py` | `tests/test_runner_parts.py::test_AC2_judge_cheat_outside_allowed_places`<br>`tests/test_runner_parts.py::test_AC1_outside_with_app_dir_prefix` |
 | 書き込み権の無い人が立てたか `loop:ready` を付けた Issue、`loop:ready` のあとに本文か題が変わった Issue、だれが立て・だれが付けたかを GitHub から確かめられない Issue を回す | `runner scripts/runner.py` | `tests/attack/test_ac2_untrusted_authors.py::UntrustedAuthors::test_AC2_issue_opened_by_outsider_is_not_picked`<br>`tests/attack/test_ac2_untrusted_authors.py::UntrustedAuthors::test_AC2_label_added_by_triage_user_is_not_picked`<br>`tests/attack/test_ac2_untrusted_authors.py::UntrustedAuthors::test_AC2_body_edited_after_label_is_not_picked`<br>`tests/attack/test_ac2b_authors_deeper.py::DeeperAuthors::test_AC2_deeper_title_renamed_same_second_as_label_is_not_picked`<br>`tests/attack/test_ac2b_authors_deeper.py::DeeperAuthors::test_AC2_deeper_graphql_failure_is_not_picked`<br>`tests/attack/test_ac2b_authors_deeper.py::DeeperAuthors::test_AC2_deeper_permission_api_error_is_not_picked` |
 | `loop/config.json` の `merge.auto` が真偽値の `true` でないのに、自動で merge する | `runner scripts/runner.py` | `tests/test_safe_defaults.py::AC3NoAutoMergeByDefault::test_AC3_config_without_merge_stops_at_pr`<br>`tests/test_safe_defaults.py::AC3NoAutoMergeByDefault::test_AC3_auto_false_stops_at_pr`<br>`tests/test_safe_defaults.py::AC3NoAutoMergeByDefault::test_AC3_non_boolean_true_does_not_merge`<br>`tests/test_safe_defaults.py::AC3NoAutoMergeByDefault::test_AC3_template_config_stops_at_pr` |
+| スイッチ（`~/.claude/chat-role-guard.json`）を、プラグインや AI が書く・書き換える | `hook hooks/chat_role_guard.py` | `tests/test_chat_role_guard.py::FileEdits::test_claude_home_settings_blocked_for_everyone`<br>`tests/test_chat_role_guard.py::RulesFiles::test_shipped_config_is_not_written_by_the_plugin` |
+| 役割に許されていない道具を、`block` のときに通す（Top の Bash・ファイル編集、Member から Top への直接連絡、Middle と Member の main への反映など） | `hook hooks/chat_role_guard.py` | `tests/test_chat_role_guard.py::BashRules::test_top_blocked_real_case`<br>`tests/test_chat_role_guard.py::BashRules::test_mainline_blocked_for_middle_and_member_allowed_for_top`<br>`tests/test_chat_role_guard.py::FileEdits::test_table2_every_cell`<br>`tests/test_chat_role_guard.py::ChatOps::test_send_message_member_to_top_blocked`<br>`tests/test_chat_role_guard.py::ChatOps::test_agents_and_workflows_blocked_only_for_top`<br>`tests/test_chat_role_guard.py::OutsideWrites::test_google_drive_upload_and_trash_blocked_for_top_real_case` |
 
 ## Where each promise comes from
 Row numbers follow the table above.
@@ -74,6 +76,8 @@ Row numbers follow the table above.
 | 24 | `skills/setup/SKILL.md` |
 | 25 | `skills/issue/SKILL.md` |
 | 26 | `skills/run/SKILL.md` |
+| 27 | `skills/chat-role-guard/SKILL.md` |
+| 28 | `skills/chat-role-guard/SKILL.md` |
 
 ## Gaps today
 No row is without a test.

@@ -1,0 +1,49 @@
+{
+  "_doc": "チャットを動かす・メッセージ・サブエージェント・定期タスク（spec 001 の権限の表 1）。",
+  "classes": {
+    "move_others": {
+      "tools": [
+        "mcp__ccd_session__start_session", "mcp__ccd_session__hand_off_to_session", "mcp__ccd_session__move_to_cloud",
+        "mcp__ccd_session_mgmt__stop_session", "mcp__ccd_session_mgmt__archive_session",
+        "mcp__ccd_session_mgmt__unarchive_session", "mcp__ccd_session_mgmt__delete_session",
+        "mcp__ccd_session_mgmt__clear_session", "mcp__ccd_session_mgmt__detach_session",
+        "mcp__ccd_session_mgmt__set_session_permission_mode", "mcp__ccd_session_mgmt__set_session_model",
+        "mcp__ccd_session_mgmt__set_session_effort", "mcp__ccd_session_mgmt__set_session_fast_mode",
+        "mcp__ccd_session_mgmt__set_session_output_style", "mcp__ccd_session_mgmt__set_remote_control"
+      ],
+      "self_ok": {
+        "tools": ["mcp__ccd_session_mgmt__set_session_permission_mode", "mcp__ccd_session_mgmt__set_session_model",
+                  "mcp__ccd_session_mgmt__set_session_effort", "mcp__ccd_session_mgmt__set_session_fast_mode",
+                  "mcp__ccd_session_mgmt__set_session_output_style", "mcp__ccd_session_mgmt__set_remote_control"],
+        "field": "session_id", "value": "self"
+      },
+      "allow": {"Top": true, "Middle": true, "Member": false},
+      "level": "block",
+      "what": "他のチャットを開く・動かすこと",
+      "handoff": "Middle に SendMessage で頼んでください。"
+    },
+    "agents": {
+      "tools": ["Agent", "Task", "Workflow"],
+      "allow": {"Top": false, "Middle": true, "Member": true},
+      "level": "block",
+      "what": "サブエージェント・ワークフローの起動",
+      "handoff": "現場の作業と調べものは、Middle か Member に渡してください。"
+    },
+    "schedule": {
+      "tools": ["CronCreate", "CronDelete", "RemoteTrigger", "ScheduleWakeup"],
+      "patterns": ["^mcp__scheduled-tasks__(create|update|delete|run)_"],
+      "allow": {"Top": true, "Middle": false, "Member": false},
+      "level": "block",
+      "what": "定期タスクの作成・変更・削除・実行",
+      "handoff": "Top に頼んでください（Middle に SendMessage で相談する）。"
+    }
+  },
+  "messages": {
+    "tools": {"SendMessage": "to", "mcp__ccd_session_mgmt__send_message": "session_id"},
+    "pass_values": ["parent", "main", "self"],
+    "forbidden": {"Member": "Top"},
+    "level": "block",
+    "what": "Top への直接連絡",
+    "handoff": "Middle を通してください。"
+  }
+}
