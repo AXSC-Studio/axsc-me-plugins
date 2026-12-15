@@ -333,11 +333,24 @@ class OutsideWrites(Base):
 
     def test_visible_tools_pass_for_everyone(self):
         for t in ("mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version",
-                  "mcp__claude-artifacts__edit_version", "mcp__claude-artifacts__create_from_type",
+                  "mcp__claude-artifacts__edit_version",
                   "mcp__claude-artifacts__upload_asset", "mcp__claude-artifacts__db_write",
                   "mcp__visualize__show_widget"):
             with self.subTest(t=t):
-                self.matrix(t, {}, {"Top", "Middle", "Member"})
+                self.matrix(t, {"slug": "abc"}, {"Top", "Middle", "Member"})
+
+    def test_new_artifact_only_by_top(self):
+        a = "mcp__claude-artifacts__"
+        self.matrix(a + "create_from_type", {"title": "x"}, {"Top"})
+        self.matrix(a + "publish_version", {"content": "<html>"}, {"Top"})
+        self.matrix(a + "publish_files", {"files": []}, {"Top"})
+        for tool in ("publish_version", "publish_files"):
+            self.matrix(a + tool, {"slug": "abc"}, {"Top", "Middle", "Member"})
+        for tool in ("edit_version", "db_write", "upload_asset", "read_artifact"):
+            self.matrix(a + tool, {"slug": "abc"}, {"Top", "Middle", "Member"})
+        r = self.assertBlocked("Middle", a + "create_from_type", {})
+        self.assertIn("Top", r.stderr)
+        self.assertIn("slug", r.stderr)
 
     def test_google_drive_upload_and_trash_blocked_for_top_real_case(self):
         drive = "mcp__368037fe-4886-4a24-adff-a792fea92cf2__"

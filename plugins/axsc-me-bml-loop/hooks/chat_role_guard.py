@@ -229,7 +229,21 @@ def is_outside_write(tool, ti, O, depth=0):
     return any(t in O["write_any"] for t in tokens)
 
 
+def artifact_create_rule(tool, ti, role, O):
+    A = O["artifact_create"]
+    if A["allow"][role] or not re.search(A["server"], tool):
+        return None
+    name = tool.split("__", 2)[-1]
+    wf = A["without_field"]
+    if name in A["always"] or (name in wf["tools"] and not ti.get(wf["field"])):
+        return verdict(A["level"], role, A["what"], A["handoff"])
+    return None
+
+
 def outside_rule(tool, ti, role, O):
+    v = artifact_create_rule(tool, ti, role, O)
+    if v:
+        return v
     if O["allow"][role]:
         return None
     if is_outside_write(tool, ti, O):
